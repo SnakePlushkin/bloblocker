@@ -118,3 +118,5 @@ The dependency alert skill was used for the read-only path/advisory assessment. 
 Client config references checked: [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Cursor-compatible MCP config](https://cursor.com/docs/context/mcp), [Claude Desktop path in the official MCP SDK](https://py.sdk.modelcontextprotocol.io/api/mcp/cli/claude/). X-Wing's crate README identifies draft revision 06.
 
 Assessment inventory: `Cargo.lock` SHA-256 `cc7c4550c320a5282ea8c748f33db6c382cf8a56f69a21ad2e0dd4ab72c68d5a`. At assessment this was the newly authored, uncommitted MVP checkout; no deployed artifact was assessed.
+
+The implementation was subsequently committed as `a94602c`. The optimized archive was installed and passed the complete local and S3 acceptance flows, including raw and base64/hex-decoded canary scans with trace logging requested. The optimized Python wheel passed both SDK tests against that installed binary. [VERIFICATION.md](spec/VERIFICATION.md) records the checks and artifact hashes.

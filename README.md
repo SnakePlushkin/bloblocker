@@ -63,7 +63,7 @@ cargo test --workspace
 BLOB_BINARY="$PWD/target/debug/blob" python3 demo/e2e.py
 ```
 
-See [implementation decisions and remaining release checks](DECISIONS.md). This is pre-release software; no published installers or independently audited cryptographic implementation are claimed.
+See [executed checks and artifact checksums](spec/VERIFICATION.md) and [implementation decisions and remaining release checks](DECISIONS.md). This is pre-release software; no published installers or independently audited cryptographic implementation are claimed.
 
 ## Trust and leakage
 
