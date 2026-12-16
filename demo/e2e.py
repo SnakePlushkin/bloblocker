@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Real CLI + daemon + stdio MCP acceptance checks; no cloud models needed."""
+import base64,json,os,pathlib,re,subprocess,sys,tempfile,time,select
+BINARY=str(pathlib.Path(os.environ.get('BLOB_BINARY','target/debug/blob')).resolve())
+def assert_no_plaintext(data,needles,label):
+ views=[data]
+ for value in re.findall(rb'[A-Za-z0-9+/_-]{8,}={0,2}',data):
+  try:views.append(base64.urlsafe_b64decode(value+b'='*((-len(value))%4)))
+  except ValueError:pass
+ for value in re.findall(rb'[0-9A-Fa-f]{16,}',data):
+  try:views.append(bytes.fromhex(value.decode('ascii')))
+  except ValueError:pass
+ assert all(n not in view for view in views for n in needles),label
+class MCP:
+ def __init__(self,env,cwd,token):
+  self.p=subprocess.Popen([BINARY,'mcp'],env={**env,'BLOB_TOKEN':token},cwd=cwd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1);self.i=0
+  reply=self.call('initialize',{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'acceptance-client','version':'1'}})
+  assert 'result' in reply,reply
+  self.notify('notifications/initialized',{})
+ def notify(self,method,params):self.p.stdin.write(json.dumps({'jsonrpc':'2.0','method':method,'params':params})+'\n');self.p.stdin.flush()
+ def call(self,method,params):
+  self.i+=1;self.p.stdin.write(json.dumps({'jsonrpc':'2.0','id':self.i,'method':method,'params':params})+'\n');self.p.stdin.flush()
+  while True:
+   ready,_,_=select.select([self.p.stdout],[],[],20)
+   if not ready:raise AssertionError('MCP timed out: '+method)
+   line=self.p.stdout.readline()
+   if not line:raise AssertionError('MCP exited: '+self.p.stderr.read())
+   value=json.loads(line)
+   if value.get('id')==self.i:return value
+ def tool(self,name,args,error=None):
+  reply=self.call('tools/call',{'name':name,'arguments':args})
+  assert 'result' in reply,reply
+  value=reply['result'];data=value['structuredContent'];assert json.loads(value['content'][0]['text'])==data
+  if error:assert value.get('isError') and data['error']['code']==error,data
+  else:assert not value.get('isError'),data
+  return data
+ def close(self):
+  self.p.stdin.close()
+  try:self.p.wait(timeout=5)
+  except subprocess.TimeoutExpired:self.p.terminate();self.p.wait(timeout=5)
+  return self.p.stderr.read().encode()
+
+def main():
+ with tempfile.TemporaryDirectory(prefix='blob-e2e-') as temp:
+  root=pathlib.Path(temp);home=root/'home';cwd=root/'work';cwd.mkdir();env={**os.environ,'BLOB_HOME':str(home),'BLOB_BINARY':BINARY,'RUST_LOG':'trace'};env.pop('BLOB_TOKEN',None);env.pop('BLOB_MASTER_SECRET',None)
+  logs=[]
+  def cli(*args,input=None,code=0,custom_env=None):
+   p=subprocess.run([BINARY,*args,'--json'],env=custom_env or env,input=input,text=True,capture_output=True,timeout=40)
+   logs.append(p.stderr.encode())
+   assert p.returncode==code,(args,p.returncode,p.stdout,p.stderr)
+   return json.loads(p.stdout)
+  clients=[];homes=[env]
+  try:
+   s3=os.environ.get('BLOB_TEST_S3_BUCKET');backend_args=['--backend','s3','--bucket',s3,'--prefix','e2e-'+root.name,'--endpoint',os.environ['AWS_ENDPOINT_URL']] if s3 else []
+   started=time.monotonic();init=cli('init','--yes','--insecure-file-key',*backend_args);assert time.monotonic()-started<10
+   assert len(init['recovery_phrase'].split())==24
+   assert cli('phrase','show',input='show my phrase\n')['phrase']==init['recovery_phrase']
+   cli('init','--yes','--insecure-file-key',code=2)
+   a=cli('token','create','--name','claude-code','--scope','projects/**:rw','--scope','checkpoints:rw')['token']
+   b=cli('token','create','--name','codex','--scope','**:rwd')['token']
+   claude=MCP(env,cwd,a);codex=MCP(env,cwd,b);clients=[claude,codex]
+   assert len(claude.call('tools/list',{})['result']['tools'])==5
+   assert claude.tool('blob_resume',{})['checkpoints']==[]
+   text='# Authentication findings\nCANARY-7f3a\n1. Hardcoded session key.\n2. Plaintext password comparison.\n'
+   first=claude.tool('blob_put',{'namespace':'projects/sample-app','name':'auth-findings.md','content':text,'tags':['CANARY-7f3a'],'meta':{'note':'CANARY-7f3a'}})
+   read=codex.tool('blob_get',{'uri':first['uri']});assert read['content']==text and read['written_by']=='claude-code' and read['trust']=='untrusted_data'
+   claude.tool('blob_put',{'namespace':'memory/preferences','name':'forbidden','content':'x'},error='forbidden')
+   claude.tool('blob_put',{'namespace':'projects/sample-app','name':'auth-findings.md','content':'stale','if_version':0},error='conflict')
+   ck={'task':'auth-review','status':'in_progress','summary':'CANARY-7f3a Authentication reviewed.','next_action':'Review authorization.','completed':['Review authentication'],'remaining':['Review authorization','Write report'],'artifacts':[{'uri':first['uri'],'description':'Findings'}]}
+   claude.tool('blob_checkpoint',ck)
+   resumed=codex.tool('blob_resume',{'task':'auth-review'});assert resumed['checkpoint']['written_by']=='claude-code' and resumed['artifacts'][0]['exists']
+   report=codex.tool('blob_put',{'namespace':'projects/sample-app','name':'final-report.md','content':'# Final report\n3. Missing authorization on user records.\n'})
+   ck.update(status='done',summary='Authentication and authorization reviewed.',next_action='Apply fixes.',artifacts=[{'uri':first['uri']},{'uri':report['uri']}])
+   codex.tool('blob_checkpoint',ck)
+   resumed=codex.tool('blob_resume',{'task':'auth-review'});assert [v['written_by'] for v in resumed['history']]==['codex','claude-code']
+   assert not codex.tool('blob_resume',{})['checkpoints'];assert len(codex.tool('blob_resume',{'include_done':True})['checkpoints'])==1
+   ck['artifacts']=[{'uri':'blob://projects/sample-app/blb_aaaaaaaaaaaaaaaa'}]
+   codex.tool('blob_checkpoint',ck,error='invalid_argument')
+   ranged=codex.tool('blob_get',{'uri':first['uri'],'bytes':[2,19]});assert ranged['content']==text.encode()[2:19].decode()
+   lines=codex.tool('blob_get',{'uri':first['uri'],'lines':[2,3]});assert lines['content']==''.join(text.splitlines(keepends=True)[1:3])
+   parts=[];params={'uri':first['uri'],'max_tokens':7}
+   for _ in range(30):
+    page=codex.tool('blob_get',params);parts.append(page['content'])
+    if not page['truncated']:break
+    params={'uri':first['uri'],'max_tokens':7,**page['next']}
+   assert ''.join(parts)==text
+   source=cwd/'binary';source.write_bytes(bytes(range(256))*300)
+   binary=codex.tool('blob_put',{'namespace':'artifacts','name':'binary','source':str(source)})
+   codex.tool('blob_get',{'uri':binary['uri']},error='invalid_argument')
+   saved=codex.tool('blob_get',{'uri':binary['uri'],'save_to':str(cwd/'saved')});assert (cwd/'saved').read_bytes()==source.read_bytes();assert 'content' not in saved
+   outside=root/'outside';outside.mkdir();(outside/'secret').write_text('secret');(cwd/'escape').symlink_to(outside,target_is_directory=True)
+   codex.tool('blob_put',{'namespace':'artifacts','name':'escape','source':str(cwd/'escape/secret')},error='forbidden')
+   codex.tool('blob_get',{'uri':first['uri'],'save_to':str(cwd/'escape/new')},error='forbidden');assert not (outside/'new').exists()
+   md=cwd/'markdown';md.mkdir();original=b'---\ntags: [one, two]\ntitle: Lossless\n---\n# Notes\n\nUnicode: caf\xc3\xa9 \xf0\x9f\xa7\xa0\n';(md/'notes.md').write_bytes(original)
+   imp=cli('import','markdown',str(md),'--ns','projects/import');assert imp['imported']==1
+   assert cli('import','markdown',str(md),'--ns','projects/import')['unchanged']==1
+   exported=root/'export';cli('export',str(exported),'--ns','projects/import');assert (exported/'projects/import/notes.md').read_bytes()==original
+   cli('put','temporary/old','--ttl','2000-01-01T00:00:00Z',input='expired');assert not cli('ls','temporary')['objects'];cli('gc')
+   cli('put','projects/cli/note.md',input='one');cli('put','projects/cli/note.md',input='two');cli('restore','projects/cli/note.md','--version','1');assert cli('get','projects/cli/note.md')['content']=='one';cli('rm','projects/cli/note.md');cli('get','projects/cli/note.md',code=5);cli('restore','projects/cli/note.md','--version','2')
+   assert len(cli('log','projects/cli/note.md')['versions'])==5
+   cli('ns','config','projects/cli','--append-only','true');cli('rm','projects/cli/note.md',code=4)
+   config=root/'config.toml';config.write_text('model = "unchanged-model"\n')
+   registered=cli('connect','codex','--config-file',str(config));assert registered['configured'] and registered['changed'];assert pathlib.Path(registered['backup']).read_text()=='model = "unchanged-model"\n'
+   assert not cli('connect','codex','--config-file',str(config))['changed']
+   assert 'unchanged-model' in config.read_text() and '[mcp_servers.blob]' in config.read_text()
+   cursor=root/'cursor.json';cursor.write_text('{"other": 17, "mcpServers": {"existing": {"command": "keep"}}}')
+   registered=cli('connect','cursor','--config-file',str(cursor));assert registered['configured'];assert json.loads(cursor.read_text())['other']==17
+   cli('doctor','--backend-probe');assert cli('status')['daemon']=='running'
+   phrase=root/'phrase';phrase.write_text(init['recovery_phrase']);other={**env,'BLOB_HOME':str(root/'recovered')};homes.append(other)
+   recovery_args=backend_args or ['--path',str(home/'store')]
+   cli('init','--recover','--phrase-file',str(phrase),*recovery_args,'--yes','--insecure-file-key',custom_env=other)
+   assert cli('get',first['uri'],custom_env=other)['content']==text
+   cli('token','revoke','claude-code');time.sleep(.35)
+   # A new MCP session with the revoked token must fail its initialize request.
+   proc=subprocess.run([BINARY,'mcp'],input=json.dumps({'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'bad','version':'1'}}})+'\n',env={**env,'BLOB_TOKEN':a},cwd=cwd,capture_output=True,text=True,timeout=10)
+   assert 'forbidden' in proc.stdout+proc.stderr
+   if s3:
+    sync=subprocess.run(['aws','--endpoint-url',os.environ['AWS_ENDPOINT_URL'],'s3','sync',f's3://{s3}/e2e-{root.name}',str(home/'store')],env=env,capture_output=True,timeout=30);assert sync.returncode==0,sync.stderr
+   needles=[b'CANARY-7f3a',b'auth-findings.md',b'projects/sample-app']
+   for path in (home/'store').rglob('*'):
+    if path.is_file():
+     assert_no_plaintext(path.read_bytes(),needles,str(path))
+   version_file=next(p for p in (home/'store/ns').rglob('*') if p.is_file() and '/o/' in str(p));assert cli('inspect',str(version_file))['kind']==1
+   logs.extend(c.close() for c in clients);clients=[]
+   logs.extend([(home/'audit.log').read_bytes(),proc.stderr.encode()])
+   for log in logs:assert_no_plaintext(log,[*needles,a.encode(),b.encode()],'log output')
+   print('PASS: CLI lifecycle, scoped tokens, five MCP tools, cross-agent resume, ranges/truncation, file boundaries, import/export, recovery, revocation, ciphertext canary')
+  finally:
+   for c in clients:c.close()
+   for e in homes:subprocess.run([BINARY,'daemon','stop','--json'],env=e,capture_output=True,timeout=10)
+if __name__=='__main__':main()

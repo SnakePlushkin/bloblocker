@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "properties": {
+    "uri": {
+      "type": "string"
+    },
+    "namespace": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[start, end], 1-based, inclusive"
+    },
+    "bytes": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[start, end), 0-based"
+    },
+    "max_tokens": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 8000
+    },
+    "encoding": {
+      "type": "string",
+      "enum": [
+        "utf8",
+        "base64"
+      ],
+      "default": "utf8"
+    },
+    "save_to": {
+      "type": "string",
+      "description": "Write the content to this local path instead of returning it. Must be inside an allowed root."
+    },
+    "include_deleted": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "description": "Give uri, or namespace + name. Use at most one of lines and bytes."
+}

@@ -1,0 +1,207 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+use blob_crypto::{self as c, OsEntropy, Secret};
+use blob_ipc::{Error, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Config {
+    pub locker_id: String,
+    pub backend: BackendConfig,
+    pub secret_mode: String,
+    #[serde(default)]
+    pub mcp: McpConfig,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct McpConfig {
+    pub allowed_roots: Vec<PathBuf>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct BackendConfig {
+    pub kind: String,
+    pub path: Option<PathBuf>,
+    pub bucket: Option<String>,
+    #[serde(default)]
+    pub prefix: String,
+    pub endpoint: Option<String>,
+    pub region: Option<String>,
+}
+impl BackendConfig {
+    pub fn local(path: PathBuf) -> Self {
+        Self {
+            kind: "local".into(),
+            path: Some(path),
+            bucket: None,
+            prefix: String::new(),
+            endpoint: None,
+            region: None,
+        }
+    }
+    pub fn open(&self) -> Result<Arc<dyn blob_backend::Backend>> {
+        match self.kind.as_str() {
+            "local" => Ok(Arc::new(
+                blob_backend::Local::new(
+                    self.path
+                        .as_ref()
+                        .ok_or_else(|| Error::invalid("Local backend requires a path"))?,
+                )
+                .map_err(blob_core::backend_error)?,
+            )),
+            "s3" => Ok(Arc::new(
+                blob_backend::S3::new(
+                    self.bucket
+                        .as_deref()
+                        .ok_or_else(|| Error::invalid("S3 requires --bucket"))?,
+                    &self.prefix,
+                    self.endpoint.as_deref(),
+                    self.region.as_deref(),
+                )
+                .map_err(blob_core::backend_error)?,
+            )),
+            _ => Err(Error::invalid("Backend must be local or s3")),
+        }
+    }
+}
+impl Config {
+    pub fn load() -> Result<Self> {
+        let b = std::fs::read_to_string(blob_client::home()?.join("config.toml"))
+            .map_err(|_| Error::new("not_found", "Locker not initialized; run blob init"))?;
+        toml::from_str(&b).map_err(|_| Error::invalid("Invalid config.toml"))
+    }
+    pub fn save(&self) -> Result<()> {
+        private_write(
+            &blob_client::home()?.join("config.toml"),
+            toml::to_string_pretty(self)
+                .map_err(|_| Error::internal())?
+                .as_bytes(),
+        )
+    }
+}
+pub fn private_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().ok_or_else(Error::internal)?;
+    blob_backend::private_dir(parent).map_err(|_| Error::internal())?;
+    let mut f = tempfile::NamedTempFile::new_in(parent).map_err(|_| Error::internal())?;
+    blob_backend::private_file(f.path()).map_err(|_| Error::internal())?;
+    f.write_all(bytes).map_err(|_| Error::internal())?;
+    f.as_file().sync_all().map_err(|_| Error::internal())?;
+    f.persist(path).map_err(|_| Error::internal())?;
+    Ok(())
+}
+pub fn env_master() -> Result<Option<Secret>> {
+    std::env::var("BLOB_MASTER_SECRET")
+        .ok()
+        .map(|s| {
+            let bytes = zeroize::Zeroizing::new(
+                B64.decode(s)
+                    .map_err(|_| Error::invalid("BLOB_MASTER_SECRET must be base64"))?,
+            );
+            Ok(Secret::new(bytes.as_slice().try_into().map_err(|_| {
+                Error::invalid("Master secret must be 32 bytes")
+            })?))
+        })
+        .transpose()
+}
+fn passphrase(confirm: bool) -> Result<zeroize::Zeroizing<String>> {
+    if let Ok(p) = std::env::var("BLOB_PASSPHRASE") {
+        return Ok(zeroize::Zeroizing::new(p));
+    }
+    let p=zeroize::Zeroizing::new(rpassword::prompt_password("Locker passphrase: ").map_err(|_|Error::invalid("No keyring available. Run interactively to enter a passphrase, or use --insecure-file-key for tests."))?);
+    if p.is_empty() {
+        return Err(Error::invalid("Passphrase cannot be empty"));
+    }
+    if confirm {
+        let again = zeroize::Zeroizing::new(
+            rpassword::prompt_password("Confirm passphrase: ").map_err(|_| Error::internal())?,
+        );
+        if *again != *p {
+            return Err(Error::invalid("Passphrases differ"));
+        }
+    }
+    Ok(p)
+}
+pub fn save_master(cfg: &mut Config, master: &[u8; 32], insecure: bool) -> Result<()> {
+    if let Some(env) = env_master()? {
+        if *env != *master {
+            return Err(Error::invalid(
+                "BLOB_MASTER_SECRET does not match the recovery phrase",
+            ));
+        }
+        cfg.secret_mode = "env".into();
+        return Ok(());
+    }
+    if insecure {
+        eprintln!(
+            "WARNING: --insecure-file-key stores the master secret in plaintext. Use only for tests."
+        );
+        let mut b = zeroize::Zeroizing::new(b"PLAIN1".to_vec());
+        b.extend(master);
+        private_write(&blob_client::home()?.join("secret.key"), &b)?;
+        cfg.secret_mode = "insecure".into();
+        return Ok(());
+    }
+    if let Ok(entry) = keyring::Entry::new("blob.locker", &cfg.locker_id) {
+        let encoded = zeroize::Zeroizing::new(B64.encode(master));
+        if entry.set_password(&encoded).is_ok() {
+            cfg.secret_mode = "keyring".into();
+            return Ok(());
+        }
+    }
+    let pass = passphrase(true)?;
+    let salt = c::random::<16>(&mut OsEntropy).map_err(|_| Error::internal())?;
+    let nonce = c::random::<24>(&mut OsEntropy).map_err(|_| Error::internal())?;
+    let key = c::passphrase_key(&pass, &salt).map_err(|_| Error::internal())?;
+    let mut b = b"BKEY1".to_vec();
+    b.extend(salt);
+    b.extend(nonce);
+    b.extend(
+        c::seal(&key, &nonce, master, cfg.locker_id.as_bytes()).map_err(|_| Error::internal())?,
+    );
+    private_write(&blob_client::home()?.join("secret.key"), &b)?;
+    cfg.secret_mode = "passphrase".into();
+    Ok(())
+}
+pub fn load_master(cfg: &Config) -> Result<Secret> {
+    if let Some(s) = env_master()? {
+        return Ok(s);
+    }
+    if cfg.secret_mode == "keyring" {
+        let entry = keyring::Entry::new("blob.locker", &cfg.locker_id)
+            .map_err(|_| Error::new("forbidden", "Keyring unavailable"))?;
+        let p = zeroize::Zeroizing::new(
+            entry
+                .get_password()
+                .map_err(|_| Error::new("forbidden", "Keyring is locked or unavailable"))?,
+        );
+        let b = zeroize::Zeroizing::new(B64.decode(p.as_bytes()).map_err(|_| Error::integrity())?);
+        return Ok(Secret::new(
+            b.as_slice().try_into().map_err(|_| Error::integrity())?,
+        ));
+    }
+    let b = zeroize::Zeroizing::new(
+        std::fs::read(blob_client::home()?.join("secret.key"))
+            .map_err(|_| Error::new("forbidden", "Master key unavailable"))?,
+    );
+    if cfg.secret_mode == "insecure" && b.starts_with(b"PLAIN1") && b.len() == 38 {
+        return Ok(Secret::new(
+            b[6..].try_into().map_err(|_| Error::integrity())?,
+        ));
+    }
+    if b.len() != 93 || !b.starts_with(b"BKEY1") {
+        return Err(Error::integrity());
+    }
+    let pass = passphrase(false)?;
+    let key = c::passphrase_key(&pass, &b[5..21]).map_err(|_| Error::internal())?;
+    let pt = c::open(
+        &key,
+        b[21..45].try_into().map_err(|_| Error::integrity())?,
+        &b[45..],
+        cfg.locker_id.as_bytes(),
+    )
+    .map_err(|_| Error::new("forbidden", "Incorrect passphrase"))?;
+    Ok(Secret::new(
+        pt.as_slice().try_into().map_err(|_| Error::integrity())?,
+    ))
+}

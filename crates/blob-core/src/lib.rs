@@ -1,0 +1,982 @@
+//! Encrypted object engine. Authorization is applied by lockerd before these operations.
+use blob_backend::{Backend, ETag, PutMode};
+use blob_crypto::{self as c, Account, OsEntropy, Secret};
+use blob_format::{self as f, Entry, Head, Index, Location, Meta, Namespace, NamespaceConfig};
+use blob_ipc::{Error, Result};
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    sync::{Arc, Mutex},
+};
+pub fn backend_error(e: blob_backend::Error) -> Error {
+    match e {
+        blob_backend::Error::NotFound => Error::new("not_found", "Object not found"),
+        blob_backend::Error::PreconditionFailed => Error::conflict(0),
+        _ => Error::new("backend_unavailable", "Storage operation failed"),
+    }
+}
+pub fn format_error(e: f::Error) -> Error {
+    match e {
+        f::Error::UnsupportedSuite => {
+            Error::new("unsupported_suite", "Unknown cryptographic suite")
+        }
+        f::Error::UnsupportedFormat => Error::new("invalid_argument", "Unsupported storage format"),
+        _ => Error::integrity(),
+    }
+}
+fn crypto_error(_: c::Error) -> Error {
+    Error::internal()
+}
+pub fn now() -> String {
+    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+pub fn namespace_valid(ns: &str) -> Result<()> {
+    let seg: Vec<_> = ns.split('/').collect();
+    if seg.is_empty()
+        || seg.len() > 8
+        || seg.iter().any(|s| {
+            s.is_empty()
+                || s.len() > 64
+                || s.starts_with("blb_")
+                || !s.as_bytes()[0].is_ascii_lowercase() && !s.as_bytes()[0].is_ascii_digit()
+                || s.bytes().any(|b| {
+                    !b.is_ascii_lowercase()
+                        && !b.is_ascii_digit()
+                        && b != b'.'
+                        && b != b'_'
+                        && b != b'-'
+                })
+        })
+    {
+        return Err(Error::invalid(
+            "Namespace must have 1–8 lowercase path segments",
+        ));
+    }
+    Ok(())
+}
+pub fn name_valid(name: &str) -> Result<()> {
+    if name.is_empty() || name.len() > 512 || name.chars().any(char::is_control) {
+        Err(Error::invalid(
+            "Object name must be 1–512 UTF-8 bytes without control characters",
+        ))
+    } else {
+        Ok(())
+    }
+}
+pub fn expires(ttl: Option<&str>) -> Result<Option<String>> {
+    ttl.map(|t| {
+        if let Ok(d) = DateTime::parse_from_rfc3339(t) {
+            return Ok(d
+                .with_timezone(&Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        }
+        let d = humantime::parse_duration(t)
+            .map_err(|_| Error::invalid("TTL must be a duration or RFC 3339 timestamp"))?;
+        let d = chrono::Duration::from_std(d).map_err(|_| Error::invalid("TTL too large"))?;
+        Utc::now()
+            .checked_add_signed(d)
+            .map(|v| v.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+            .ok_or_else(|| Error::invalid("TTL too large"))
+    })
+    .transpose()
+}
+pub fn expired(meta: &Meta) -> bool {
+    meta.expires_at
+        .as_ref()
+        .is_some_and(|s| DateTime::parse_from_rfc3339(s).map_or(true, |t| t <= Utc::now()))
+}
+#[derive(Default, Clone, Deserialize, Serialize)]
+pub struct PutOptions {
+    pub content_type: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub meta: BTreeMap<String, String>,
+    pub ttl: Option<String>,
+    pub if_version: Option<u64>,
+}
+#[derive(Clone)]
+pub struct ObjectRef {
+    pub namespace: String,
+    pub name: Option<String>,
+    pub id: Option<[u8; 10]>,
+    pub version: Option<u64>,
+}
+impl ObjectRef {
+    pub fn named(namespace: &str, name: &str) -> Self {
+        Self {
+            namespace: namespace.into(),
+            name: Some(name.into()),
+            id: None,
+            version: None,
+        }
+    }
+    pub fn uri(uri: &str) -> Result<Self> {
+        let s = uri
+            .strip_prefix("blob://")
+            .ok_or_else(|| Error::invalid("Expected blob:// URI"))?;
+        let (ns, id) = s
+            .rsplit_once('/')
+            .ok_or_else(|| Error::invalid("Invalid blob URI"))?;
+        namespace_valid(ns)?;
+        let (id, version) = if let Some((id, v)) = id.split_once('@') {
+            (
+                id,
+                Some(
+                    v.parse::<u64>()
+                        .map_err(|_| Error::invalid("Invalid version"))?,
+                ),
+            )
+        } else {
+            (id, None)
+        };
+        if version == Some(0) {
+            return Err(Error::invalid("Version starts at 1"));
+        }
+        let raw = c::unb32(
+            id.strip_prefix("blb_")
+                .ok_or_else(|| Error::invalid("Invalid object ID"))?,
+        )
+        .map_err(|_| Error::invalid("Invalid object ID"))?;
+        Ok(Self {
+            namespace: ns.into(),
+            name: None,
+            id: Some(
+                raw.try_into()
+                    .map_err(|_| Error::invalid("Invalid object ID length"))?,
+            ),
+            version,
+        })
+    }
+}
+pub struct Object {
+    pub uri: String,
+    pub entry: Entry,
+    pub content: Vec<u8>,
+}
+struct NsKeys {
+    ns: [u8; 16],
+    names: Secret,
+    head: Secret,
+    wrap: Secret,
+    config: NamespaceConfig,
+}
+type HeadCache = HashMap<String, (ETag, Head)>;
+pub struct Engine {
+    pub backend: Arc<dyn Backend>,
+    account: Account,
+    pub locker_id: [u8; 16],
+    db: Mutex<Connection>,
+    heads: Mutex<HeadCache>,
+    observation: tokio::sync::Mutex<()>,
+}
+impl Engine {
+    pub async fn init(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
+        let id = c::random(&mut OsEntropy).map_err(crypto_error)?;
+        Self::init_with_id(backend, master, cache, id).await
+    }
+    pub async fn init_with_id(
+        backend: Arc<dyn Backend>,
+        master: &[u8; 32],
+        cache: &Path,
+        id: [u8; 16],
+    ) -> Result<Self> {
+        if backend.describe().kind == "s3" {
+            blob_backend::probe(
+                backend.as_ref(),
+                &format!(
+                    "probe/{}",
+                    hex::encode(c::random::<16>(&mut OsEntropy).map_err(crypto_error)?)
+                ),
+            )
+            .await
+            .map_err(backend_error)?;
+        }
+        let account = Account::new(master);
+        let locker = f::Locker::new(&account, id, now(), &mut OsEntropy).map_err(format_error)?;
+        backend
+            .put(
+                "locker.json",
+                serde_json::to_vec_pretty(&locker)
+                    .map_err(|_| Error::internal())?
+                    .into(),
+                PutMode::IfAbsent,
+            )
+            .await
+            .map_err(backend_error)?;
+        let b = f::record(4, &id, &account.index, &Index::default(), &mut OsEntropy)
+            .map_err(format_error)?;
+        backend
+            .put("index/namespaces", b.into(), PutMode::IfAbsent)
+            .await
+            .map_err(backend_error)?;
+        let e = Self::open(backend, master, cache).await?;
+        for path in [
+            "memory/preferences",
+            "memory/decisions",
+            "memory/knowledge",
+            "memory/conversations",
+            "projects",
+            "agents",
+            "checkpoints",
+            "artifacts",
+            "temporary",
+        ] {
+            e.namespace(path, true).await?;
+        }
+        let cfg = NamespaceConfig {
+            default_ttl: Some("7d".into()),
+            ..Default::default()
+        };
+        e.configure("temporary", cfg).await?;
+        Ok(e)
+    }
+    pub async fn open(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
+        let (b, _) = backend
+            .get("locker.json")
+            .await
+            .map_err(backend_error)?
+            .ok_or_else(|| Error::new("not_found", "No locker at backend"))?;
+        let locker: f::Locker = serde_json::from_slice(&b).map_err(|_| Error::integrity())?;
+        let account = Account::new(master);
+        let id = locker.verify(&account).map_err(format_error)?;
+        let db = Connection::open(cache).map_err(|_| Error::internal())?;
+        db.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| Error::internal())?;
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS seen (locker BLOB NOT NULL, ns BLOB NOT NULL, obj BLOB NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(locker,ns,obj));").map_err(|_|Error::internal())?;
+        Ok(Self {
+            backend,
+            account,
+            locker_id: id,
+            db: Mutex::new(db),
+            heads: Mutex::new(HashMap::new()),
+            observation: tokio::sync::Mutex::new(()),
+        })
+    }
+    async fn index(&self) -> Result<(Index, ETag)> {
+        let (b, t) = self
+            .backend
+            .get("index/namespaces")
+            .await
+            .map_err(backend_error)?
+            .ok_or_else(Error::integrity)?;
+        Ok((
+            f::read_record(4, &self.locker_id, &self.account.index, &b).map_err(format_error)?,
+            t,
+        ))
+    }
+    pub async fn namespaces(&self) -> Result<BTreeMap<String, Namespace>> {
+        Ok(self.index().await?.0.namespaces)
+    }
+    async fn namespace(&self, path: &str, create: bool) -> Result<NsKeys> {
+        namespace_valid(path)?;
+        let ns = self.account.ns_id(path);
+        let key = format!("ns/{}/keyring", c::b32(&ns));
+        let (mut index, mut tag) = self.index().await?;
+        if !index.namespaces.contains_key(path) {
+            if !create {
+                return Err(Error::new("not_found", "Namespace not found"));
+            }
+            let nsk = Secret::new(c::random(&mut OsEntropy).map_err(crypto_error)?);
+            let b = f::keyring(&self.account, &self.locker_id, &ns, &nsk, &mut OsEntropy)
+                .map_err(format_error)?;
+            match self.backend.put(&key, b.into(), PutMode::IfAbsent).await {
+                Ok(_) | Err(blob_backend::Error::PreconditionFailed) => {}
+                Err(e) => return Err(backend_error(e)),
+            };
+            let mut saved = false;
+            for attempt in 0..16 {
+                index
+                    .namespaces
+                    .entry(path.into())
+                    .or_insert_with(|| Namespace {
+                        ns_id: ns.to_vec(),
+                        created_at: now(),
+                        config: Default::default(),
+                    });
+                let ct = f::record(
+                    4,
+                    &self.locker_id,
+                    &self.account.index,
+                    &index,
+                    &mut OsEntropy,
+                )
+                .map_err(format_error)?;
+                match self
+                    .backend
+                    .put("index/namespaces", ct.into(), PutMode::IfMatch(tag.clone()))
+                    .await
+                {
+                    Ok(_) => {
+                        saved = true;
+                        break;
+                    }
+                    Err(blob_backend::Error::PreconditionFailed) => {
+                        backoff(attempt).await;
+                        (index, tag) = self.index().await?;
+                    }
+                    Err(e) => return Err(backend_error(e)),
+                }
+            }
+            if !saved {
+                return Err(Error::conflict(0));
+            }
+        }
+        let config = index.namespaces.get(path).ok_or_else(Error::integrity)?;
+        if config.ns_id != ns {
+            return Err(Error::integrity());
+        }
+        let (b, _) = self
+            .backend
+            .get(&key)
+            .await
+            .map_err(backend_error)?
+            .ok_or_else(Error::integrity)?;
+        let nsk = f::read_keyring(&self.account, &self.locker_id, &ns, &b).map_err(format_error)?;
+        Ok(NsKeys {
+            ns,
+            names: c::derive(nsk.as_ref(), &ns, b"names"),
+            head: c::derive(nsk.as_ref(), &ns, b"head"),
+            wrap: c::derive(nsk.as_ref(), &ns, b"dek-wrap"),
+            config: config.config.clone(),
+        })
+    }
+    pub async fn configure(&self, path: &str, config: NamespaceConfig) -> Result<()> {
+        if config.max_versions == 0
+            || config.max_versions > 10000
+            || config.max_object_size > f::MAX_SIZE
+            || config.max_object_size == 0
+        {
+            return Err(Error::invalid("Invalid namespace limits"));
+        }
+        expires(config.default_ttl.as_deref())?;
+        self.namespace(path, true).await?;
+        for attempt in 0..16 {
+            let (mut index, tag) = self.index().await?;
+            index
+                .namespaces
+                .get_mut(path)
+                .ok_or_else(Error::integrity)?
+                .config = config.clone();
+            let ct = f::record(
+                4,
+                &self.locker_id,
+                &self.account.index,
+                &index,
+                &mut OsEntropy,
+            )
+            .map_err(format_error)?;
+            match self
+                .backend
+                .put("index/namespaces", ct.into(), PutMode::IfMatch(tag))
+                .await
+            {
+                Ok(_) => return Ok(()),
+                Err(blob_backend::Error::PreconditionFailed) => backoff(attempt).await,
+                Err(e) => return Err(backend_error(e)),
+            }
+        }
+        Err(Error::conflict(0))
+    }
+    fn object_id(keys: &NsKeys, reference: &ObjectRef) -> Result<[u8; 10]> {
+        if let Some(name) = &reference.name {
+            name_valid(name)?;
+            Ok(c::id(&keys.names, b"obj\0", name))
+        } else {
+            reference
+                .id
+                .ok_or_else(|| Error::invalid("Give name or URI"))
+        }
+    }
+    fn ids(&self, keys: &NsKeys, obj: &[u8; 10]) -> Vec<u8> {
+        [
+            self.locker_id.as_slice(),
+            keys.ns.as_slice(),
+            obj.as_slice(),
+        ]
+        .concat()
+    }
+    fn observed(&self, ns: &[u8; 16], obj: &[u8; 10], version: u64) -> Result<()> {
+        let mut db = self.db.lock().map_err(|_| Error::internal())?;
+        let tx = db.transaction().map_err(|_| Error::internal())?;
+        let last: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(version),0) FROM seen WHERE locker=? AND ns=? AND obj=?",
+                params![self.locker_id, ns, obj],
+                |r| r.get(0),
+            )
+            .map_err(|_| Error::internal())?;
+        if version < (last as u64) {
+            return Err(Error::new(
+                "rollback_detected",
+                "Backend head is older than a previously observed version",
+            ));
+        }
+        tx.execute("INSERT INTO seen(locker,ns,obj,version) VALUES (?,?,?,?) ON CONFLICT(locker,ns,obj) DO UPDATE SET version=MAX(version,excluded.version)",params![self.locker_id,ns,obj,version as i64]).map_err(|_|Error::internal())?;
+        tx.commit().map_err(|_| Error::internal())?;
+        Ok(())
+    }
+    fn remember(&self, ns: &[u8; 16], obj: &[u8; 10], version: u64) -> Result<()> {
+        self.db.lock().map_err(|_|Error::internal())?.execute("INSERT INTO seen(locker,ns,obj,version) VALUES (?,?,?,?) ON CONFLICT(locker,ns,obj) DO UPDATE SET version=MAX(version,excluded.version)",params![self.locker_id,ns,obj,version as i64]).map_err(|_|Error::internal())?;
+        Ok(())
+    }
+    async fn head(&self, keys: &NsKeys, obj: &[u8; 10]) -> Result<Option<(Head, ETag)>> {
+        let _observation = self.observation.lock().await;
+        let key = format!("ns/{}/h/{}", c::b32(&keys.ns), c::b32(obj));
+        let Some((b, t)) = self.backend.get(&key).await.map_err(backend_error)? else {
+            self.observed(&keys.ns, obj, 0)?;
+            return Ok(None);
+        };
+        let cached = self
+            .heads
+            .lock()
+            .map_err(|_| Error::internal())?
+            .get(&key)
+            .filter(|(tag, _)| tag == &t)
+            .map(|(_, h)| h.clone());
+        let head: Head = if let Some(h) = cached {
+            h
+        } else {
+            f::read_record(2, &self.ids(keys, obj), &keys.head, &b).map_err(format_error)?
+        };
+        if head.current.version == 0
+            || head
+                .versions
+                .first()
+                .is_none_or(|v| v.version != head.current.version)
+            || head
+                .versions
+                .windows(2)
+                .any(|w| w[0].version <= w[1].version)
+        {
+            return Err(Error::integrity());
+        }
+        self.observed(&keys.ns, obj, head.current.version)?;
+        self.heads
+            .lock()
+            .map_err(|_| Error::internal())?
+            .insert(key, (t.clone(), head.clone()));
+        Ok(Some((head, t)))
+    }
+    pub async fn put(
+        &self,
+        ns: &str,
+        name: &str,
+        pt: &[u8],
+        options: PutOptions,
+        writer: &str,
+    ) -> Result<Object> {
+        self.write(ns, name, pt, options, writer, false).await
+    }
+    async fn write(
+        &self,
+        ns: &str,
+        name: &str,
+        pt: &[u8],
+        options: PutOptions,
+        writer: &str,
+        deleted: bool,
+    ) -> Result<Object> {
+        name_valid(name)?;
+        if options.tags.len() > 32
+            || options
+                .tags
+                .iter()
+                .any(|t| t.is_empty() || t.chars().count() > 64 || t.chars().any(char::is_control))
+            || serde_json::to_vec(&options.meta)
+                .map_err(|_| Error::internal())?
+                .len()
+                > 4096
+        {
+            return Err(Error::invalid("Tags or metadata exceed limits"));
+        }
+        let keys = self.namespace(ns, true).await?;
+        if pt.len() > keys.config.max_object_size {
+            return Err(Error::new(
+                "too_large",
+                "Object exceeds namespace size limit",
+            ));
+        }
+        let obj = c::id::<10>(&keys.names, b"obj\0", name);
+        let base = format!("ns/{}", c::b32(&keys.ns));
+        let hk = format!("{base}/h/{}", c::b32(&obj));
+        let expiry = if deleted {
+            None
+        } else {
+            expires(
+                options
+                    .ttl
+                    .as_deref()
+                    .or(keys.config.default_ttl.as_deref()),
+            )?
+        };
+        for attempt in 0..6 {
+            let previous = self.head(&keys, &obj).await?;
+            let current = previous.as_ref().map_or(0, |(h, _)| h.current.version);
+            if options.if_version.is_some_and(|v| v != current) {
+                return Err(Error::conflict(current));
+            }
+            let ver = current
+                .checked_add(1)
+                .filter(|v| *v <= i64::MAX as u64)
+                .ok_or_else(|| Error::invalid("Version exhausted"))?;
+            let content_type = options.content_type.clone().unwrap_or_else(|| {
+                if name.ends_with(".md") {
+                    "text/markdown"
+                } else if std::str::from_utf8(pt).is_ok() {
+                    "text/plain"
+                } else {
+                    "application/octet-stream"
+                }
+                .into()
+            });
+            let meta = Meta {
+                name: name.into(),
+                content_type,
+                plaintext_len: pt.len() as u64,
+                sha256: c::hash(pt),
+                created_at: now(),
+                written_by: writer.into(),
+                tags: options.tags.clone(),
+                meta: options.meta.clone(),
+                approx_tokens: std::str::from_utf8(pt)
+                    .ok()
+                    .map(|_| (pt.len() as u64).div_ceil(4)),
+                expires_at: expiry.clone(),
+                deleted,
+            };
+            let file = format!(
+                "{base}/o/{}/{ver:020}-{}",
+                c::b32(&obj),
+                hex::encode(c::random::<4>(&mut OsEntropy).map_err(crypto_error)?)
+            );
+            let loc = Location {
+                locker: self.locker_id,
+                ns: keys.ns,
+                obj,
+                version: ver,
+            };
+            let ct =
+                f::version(loc, &keys.wrap, &meta, pt, &mut OsEntropy).map_err(format_error)?;
+            self.backend
+                .put(&file, ct.into(), PutMode::IfAbsent)
+                .await
+                .map_err(backend_error)?;
+            let entry = Entry {
+                version: ver,
+                file,
+                meta,
+            };
+            let mut versions = previous
+                .as_ref()
+                .map_or_else(Vec::new, |(h, _)| h.versions.clone());
+            versions.insert(0, entry.clone());
+            versions.truncate(keys.config.max_versions);
+            let head = Head {
+                current: entry.clone(),
+                versions,
+            };
+            let ct = f::record(2, &self.ids(&keys, &obj), &keys.head, &head, &mut OsEntropy)
+                .map_err(format_error)?;
+            let mode = previous.map_or(PutMode::IfAbsent, |(_, t)| PutMode::IfMatch(t));
+            match self.backend.put(&hk, ct.into(), mode).await {
+                Ok(_) => {
+                    let _observation = self.observation.lock().await;
+                    self.remember(&keys.ns, &obj, ver)?;
+                    return Ok(Object {
+                        uri: format!("blob://{ns}/blb_{}", c::b32(&obj)),
+                        entry,
+                        content: Vec::new(),
+                    });
+                }
+                Err(blob_backend::Error::PreconditionFailed) => {
+                    if options.if_version.is_some() {
+                        let latest = self
+                            .head(&keys, &obj)
+                            .await?
+                            .map_or(0, |(h, _)| h.current.version);
+                        return Err(Error::conflict(latest));
+                    }
+                    backoff(attempt).await;
+                }
+                Err(e) => return Err(backend_error(e)),
+            }
+        }
+        Err(Error::conflict(0))
+    }
+    pub async fn stat(&self, r: &ObjectRef, include_deleted: bool) -> Result<(String, Head)> {
+        let keys = self.namespace(&r.namespace, false).await?;
+        let obj = Self::object_id(&keys, r)?;
+        let (h, _) = self
+            .head(&keys, &obj)
+            .await?
+            .ok_or_else(|| Error::new("not_found", "Object not found"))?;
+        if !include_deleted && (h.current.meta.deleted || expired(&h.current.meta)) {
+            return Err(Error::new("not_found", "Object is deleted or expired"));
+        }
+        if r.version
+            .is_some_and(|version| !h.versions.iter().any(|e| e.version == version))
+        {
+            return Err(Error::new("not_found", "Version no longer retained"));
+        }
+        Ok((format!("blob://{}/blb_{}", r.namespace, c::b32(&obj)), h))
+    }
+    pub async fn get(
+        &self,
+        r: &ObjectRef,
+        include_deleted: bool,
+        range: Option<std::ops::Range<u64>>,
+    ) -> Result<Object> {
+        let keys = self.namespace(&r.namespace, false).await?;
+        let obj = Self::object_id(&keys, r)?;
+        let (h, _) = self
+            .head(&keys, &obj)
+            .await?
+            .ok_or_else(|| Error::new("not_found", "Object not found"))?;
+        if !include_deleted && (h.current.meta.deleted || expired(&h.current.meta)) {
+            return Err(Error::new("not_found", "Object is deleted or expired"));
+        }
+        let entry = if let Some(v) = r.version {
+            h.versions
+                .iter()
+                .find(|e| e.version == v)
+                .ok_or_else(|| Error::new("not_found", "Version no longer retained"))?
+        } else {
+            &h.current
+        };
+        let expected = format!(
+            "ns/{}/o/{}/{:020}-",
+            c::b32(&keys.ns),
+            c::b32(&obj),
+            entry.version
+        );
+        if !entry.file.starts_with(&expected)
+            || entry.file.len() != expected.len() + 8
+            || !entry.file[expected.len()..]
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(Error::integrity());
+        }
+        let loc = Location {
+            locker: self.locker_id,
+            ns: keys.ns,
+            obj,
+            version: entry.version,
+        };
+        let content = if let Some(range) = range {
+            if range.start > range.end || range.end > entry.meta.plaintext_len {
+                return Err(Error::invalid("Byte range is outside the object"));
+            }
+            let fixed = self
+                .backend
+                .get_range(&entry.file, 0..f::FIXED_HEADER as u64)
+                .await
+                .map_err(backend_error)?;
+            let hl = f::header_len(&fixed).map_err(format_error)?;
+            let header = self
+                .backend
+                .get_range(&entry.file, 0..hl as u64)
+                .await
+                .map_err(backend_error)?;
+            let reader = f::VersionReader::new(loc, &keys.wrap, &header).map_err(format_error)?;
+            if reader.meta != entry.meta {
+                return Err(Error::integrity());
+            }
+            if self
+                .backend
+                .size(&entry.file)
+                .await
+                .map_err(backend_error)?
+                != reader.total_len as u64
+            {
+                return Err(Error::integrity());
+            }
+            let mut out = Vec::new();
+            if range.start < range.end {
+                let first = range.start as usize / f::CHUNK;
+                let last = (range.end as usize - 1) / f::CHUNK;
+                for i in first..=last {
+                    let ct = self
+                        .backend
+                        .get_range(&entry.file, reader.chunk_range(i).map_err(format_error)?)
+                        .await
+                        .map_err(backend_error)?;
+                    out.extend(reader.chunk(i, &ct).map_err(format_error)?);
+                }
+                let offset = range.start as usize % f::CHUNK;
+                out = out[offset..offset + (range.end - range.start) as usize].to_vec();
+            } else {
+                let ct = self
+                    .backend
+                    .get_range(
+                        &entry.file,
+                        reader
+                            .chunk_range(reader.chunk_count - 1)
+                            .map_err(format_error)?,
+                    )
+                    .await
+                    .map_err(backend_error)?;
+                reader
+                    .chunk(reader.chunk_count - 1, &ct)
+                    .map_err(format_error)?;
+            }
+            out
+        } else {
+            let (b, _) = self
+                .backend
+                .get(&entry.file)
+                .await
+                .map_err(backend_error)?
+                .ok_or_else(Error::integrity)?;
+            let reader = f::VersionReader::new(loc, &keys.wrap, &b).map_err(format_error)?;
+            if reader.meta != entry.meta {
+                return Err(Error::integrity());
+            }
+            reader.all(&b).map_err(format_error)?
+        };
+        Ok(Object {
+            uri: format!(
+                "blob://{}/blb_{}@{}",
+                r.namespace,
+                c::b32(&obj),
+                entry.version
+            ),
+            entry: entry.clone(),
+            content,
+        })
+    }
+    pub async fn list(&self, ns: &str, include_deleted: bool) -> Result<Vec<(String, Head)>> {
+        let keys = self.namespace(ns, false).await?;
+        let prefix = format!("ns/{}/h/", c::b32(&keys.ns));
+        let entries = blob_backend::all(self.backend.as_ref(), &prefix)
+            .await
+            .map_err(backend_error)?;
+        let mut out = Vec::new();
+        for entry in entries {
+            let raw = c::unb32(
+                entry
+                    .key
+                    .strip_prefix(&prefix)
+                    .ok_or_else(Error::integrity)?,
+            )
+            .map_err(|_| Error::integrity())?;
+            let obj = raw.try_into().map_err(|_| Error::integrity())?;
+            let cached = self
+                .heads
+                .lock()
+                .map_err(|_| Error::internal())?
+                .get(&entry.key)
+                .filter(|(tag, _)| tag == &entry.etag)
+                .cloned();
+            let current = if let Some((tag, head)) = cached {
+                match self.observed(&keys.ns, &obj, head.current.version) {
+                    Ok(()) => Some((head, tag)),
+                    Err(e) if e.code == "rollback_detected" => self.head(&keys, &obj).await?,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                self.head(&keys, &obj).await?
+            };
+            if let Some((h, _)) = current
+                && (include_deleted || !h.current.meta.deleted && !expired(&h.current.meta))
+            {
+                out.push((format!("blob://{ns}/blb_{}", c::b32(&obj)), h));
+            }
+        }
+        out.sort_by(|a, b| {
+            b.1.current
+                .meta
+                .created_at
+                .cmp(&a.1.current.meta.created_at)
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        Ok(out)
+    }
+    pub async fn delete(&self, r: &ObjectRef, writer: &str) -> Result<Object> {
+        let keys = self.namespace(&r.namespace, false).await?;
+        if keys.config.append_only {
+            return Err(Error::new("forbidden", "Namespace is append-only"));
+        }
+        let (_, h) = self.stat(r, true).await?;
+        self.write(
+            &r.namespace,
+            &h.current.meta.name,
+            b"",
+            PutOptions {
+                if_version: Some(h.current.version),
+                ..Default::default()
+            },
+            writer,
+            true,
+        )
+        .await
+    }
+    pub async fn restore(&self, r: &ObjectRef, version: u64, writer: &str) -> Result<Object> {
+        let keys = self.namespace(&r.namespace, false).await?;
+        if keys.config.append_only {
+            return Err(Error::new("forbidden", "Namespace is append-only"));
+        }
+        let (_, h) = self.stat(r, true).await?;
+        let mut old = r.clone();
+        old.version = Some(version);
+        let old = self.get(&old, true, None).await?;
+        if old.entry.meta.deleted {
+            return Err(Error::invalid("Cannot restore a tombstone"));
+        }
+        let m = old.entry.meta;
+        self.write(
+            &r.namespace,
+            &m.name,
+            &old.content,
+            PutOptions {
+                content_type: Some(m.content_type),
+                tags: m.tags,
+                meta: m.meta,
+                ttl: m.expires_at,
+                if_version: Some(h.current.version),
+            },
+            writer,
+            false,
+        )
+        .await
+    }
+    pub async fn accept_rollback(&self, r: &ObjectRef) -> Result<()> {
+        let keys = self.namespace(&r.namespace, false).await?;
+        let obj = Self::object_id(&keys, r)?;
+        self.db
+            .lock()
+            .map_err(|_| Error::internal())?
+            .execute(
+                "DELETE FROM seen WHERE locker=? AND ns=? AND obj=?",
+                params![self.locker_id, keys.ns, obj],
+            )
+            .map_err(|_| Error::internal())?;
+        self.heads.lock().map_err(|_| Error::internal())?.clear();
+        Ok(())
+    }
+    pub async fn gc(&self) -> Result<serde_json::Value> {
+        let mut tombstones = 0;
+        let mut pruned = 0;
+        for ns in self.namespaces().await?.keys() {
+            for (uri, h) in self.list(ns, true).await? {
+                if !h.current.meta.deleted && expired(&h.current.meta) {
+                    let result = self
+                        .write(
+                            ns,
+                            &h.current.meta.name,
+                            b"",
+                            PutOptions {
+                                if_version: Some(h.current.version),
+                                ..Default::default()
+                            },
+                            "gc",
+                            true,
+                        )
+                        .await;
+                    if result.is_ok() {
+                        tombstones += 1;
+                    } else if result.as_ref().err().is_some_and(|e| e.code != "conflict") {
+                        return Err(result.err().unwrap_or_else(Error::internal));
+                    }
+                }
+                let r = ObjectRef::uri(&uri)?;
+                let keys = self.namespace(ns, false).await?;
+                let obj = Self::object_id(&keys, &r)?;
+                let prefix = format!("ns/{}/o/{}/", c::b32(&keys.ns), c::b32(&obj));
+                let files = blob_backend::all(self.backend.as_ref(), &prefix)
+                    .await
+                    .map_err(backend_error)?;
+                let Some((mut fresh, etag)) = self.head(&keys, &obj).await? else {
+                    continue;
+                };
+                let old_tombstone = fresh.current.meta.deleted
+                    && DateTime::parse_from_rfc3339(&fresh.current.meta.created_at)
+                        .is_ok_and(|t| Utc::now().signed_duration_since(t).num_days() >= 30);
+                let retained = if old_tombstone {
+                    1
+                } else {
+                    keys.config.max_versions
+                };
+                if fresh.versions.len() > retained {
+                    fresh.versions.truncate(retained);
+                    let ct = f::record(
+                        2,
+                        &self.ids(&keys, &obj),
+                        &keys.head,
+                        &fresh,
+                        &mut OsEntropy,
+                    )
+                    .map_err(format_error)?;
+                    let key = format!("ns/{}/h/{}", c::b32(&keys.ns), c::b32(&obj));
+                    match self
+                        .backend
+                        .put(&key, ct.into(), PutMode::IfMatch(etag))
+                        .await
+                    {
+                        Ok(_) => {}
+                        Err(blob_backend::Error::PreconditionFailed) => continue,
+                        Err(e) => return Err(backend_error(e)),
+                    }
+                }
+                for file in files {
+                    let referenced = fresh.versions.iter().any(|v| v.file == file.key);
+                    if file.key != fresh.current.file
+                        && (!referenced || old_tombstone)
+                        && Utc::now().timestamp().max(0) as u64 > file.modified.saturating_add(3600)
+                    {
+                        self.backend
+                            .delete(&file.key)
+                            .await
+                            .map_err(backend_error)?;
+                        pruned += 1;
+                    }
+                }
+            }
+            // Also collect aborted first writes whose object never acquired a head.
+            let keys = self.namespace(ns, false).await?;
+            let prefix = format!("ns/{}/o/", c::b32(&keys.ns));
+            for file in blob_backend::all(self.backend.as_ref(), &prefix)
+                .await
+                .map_err(backend_error)?
+            {
+                if Utc::now().timestamp().max(0) as u64 <= file.modified.saturating_add(3600) {
+                    continue;
+                }
+                let rest = file
+                    .key
+                    .strip_prefix(&prefix)
+                    .ok_or_else(Error::integrity)?;
+                let Some((id, _)) = rest.split_once('/') else {
+                    continue;
+                };
+                let obj: [u8; 10] = c::unb32(id)
+                    .map_err(|_| Error::integrity())?
+                    .try_into()
+                    .map_err(|_| Error::integrity())?;
+                let current = self.head(&keys, &obj).await?;
+                if current
+                    .as_ref()
+                    .is_none_or(|(h, _)| !h.versions.iter().any(|v| v.file == file.key))
+                {
+                    self.backend
+                        .delete(&file.key)
+                        .await
+                        .map_err(backend_error)?;
+                    pruned += 1;
+                }
+            }
+        }
+        Ok(serde_json::json!({"tombstoned":tombstones,"pruned":pruned}))
+    }
+}
+async fn backoff(attempt: u32) {
+    let jitter = c::random::<1>(&mut OsEntropy).map_or(5, |b| u64::from(b[0]) % 10);
+    tokio::time::sleep(std::time::Duration::from_millis(
+        (1u64 << attempt.min(7)) + jitter,
+    ))
+    .await;
+}

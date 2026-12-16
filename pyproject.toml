@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "blob-locker"
+version = "0.1.0"
+requires-python = ">=3.9"
+description = "Encrypted, portable storage and memory for AI agents"
+readme = "README.md"
+license = "Apache-2.0"
+classifiers = ["Programming Language :: Rust", "Programming Language :: Python :: 3"]
+
+[tool.maturin]
+manifest-path = "crates/blob-py/Cargo.toml"
+python-source = "python"
+module-name = "bloblocker._native"
+features = ["extension-module"]

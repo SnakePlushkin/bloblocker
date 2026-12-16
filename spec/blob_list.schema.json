@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "namespace": {
+      "type": "string",
+      "description": "Omit to list namespaces."
+    },
+    "recursive": {
+      "type": "boolean",
+      "default": false,
+      "description": "Include child namespaces."
+    },
+    "name_prefix": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Objects must have all these tags."
+    },
+    "include_deleted": {
+      "type": "boolean",
+      "default": false
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 50
+    },
+    "cursor": {
+      "type": "string"
+    }
+  }
+}

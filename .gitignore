@@ -1,0 +1,9 @@
+/target/
+/dist/
+*.pyc
+__pycache__/
+.venv/
+*.egg-info/
+/blob-test-home/
+
+.pytest_cache/

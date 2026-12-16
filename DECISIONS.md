@@ -1,0 +1,120 @@
+# Implementation decisions
+
+The supplied MVP spec is the product contract. User authorization to build it covers implementation and acceptance tests; no additional skill approval gate is introduced.
+
+## Dependencies (verified against crates.io, 2026-12-16)
+
+All direct dependencies are exact-pinned in Cargo.toml; Cargo.lock pins transitives. The 0.10 XChaCha / SHA-2, 0.12 HKDF/HMAC, 0.5 Argon2 family is retained as a compatible stable set. X-Wing 0.1.1 uses its own current RustCrypto dependencies and implements draft revision 06. No custom cryptographic primitives.
+
+- `x-wing`: registry stable `0.1.1`
+- `bip39`: registry stable `3.0.0`
+- `pyo3`: registry stable `0.30.1`
+- `rmcp`: registry stable `3.15.0`
+- `chacha20poly1305`: registry stable `0.11.0`
+- `tokio`: registry stable `1.54.2`
+- `serde`: registry stable `1.0.230`
+- `serde_json`: registry stable `1.0.157`
+- `schemars`: registry stable `1.2.3`
+- `thiserror`: registry stable `2.0.21`
+- `clap`: registry stable `4.6.10`
+- `getrandom`: registry stable `0.4.4`
+- `rand_core`: registry stable `0.10.1`
+- `hkdf`: registry stable `0.13.0`
+- `hmac`: registry stable `0.13.0`
+- `sha2`: registry stable `0.11.3`
+- `zeroize`: registry stable `1.9.2`
+- `secrecy`: registry stable `0.10.3`
+- `subtle`: registry stable `2.6.1`
+- `argon2`: registry stable `0.6.0`
+- `object_store`: registry stable `0.14.3`
+- `rusqlite`: registry stable `0.44.0`
+- `fs4`: registry stable `1.1.1`
+- `async-trait`: registry stable `0.1.92`
+- `bytes`: registry stable `1.12.2`
+- `ciborium`: registry stable `0.2.2`
+- `humantime`: registry stable `2.4.0`
+- `data-encoding`: registry stable `2.11.1`
+- `keyring`: registry stable `4.2.0`
+- `yaml_serde`: registry stable `0.10.7`
+- `chrono`: registry stable `0.4.46`
+- `base64`: registry stable `0.23.1`
+- `hex`: registry stable `0.4.3`
+- `tempfile`: registry stable `3.27.0`
+- `proptest`: registry stable `1.12.0`
+- `toml`: registry stable `1.2.3+spec-1.1.0`
+- `directories`: registry stable `6.0.0`
+- `interprocess`: registry stable `2.4.11`
+- `anyhow`: registry stable `1.0.105`
+- `tracing`: registry stable `0.1.45`
+- `tracing-subscriber`: registry stable `0.3.24`
+- `insta`: registry stable `1.49.0`
+- `assert_cmd`: registry stable `2.2.2`
+- `testcontainers`: registry stable `0.29.2`
+- `maturin`: registry stable `1.16.0`
+- `rpassword`: registry stable `7.5.5`
+
+## Scope and verification
+
+Binary: `blob`; crate names `blob-*` (crypto name available at initial check; no crates published). Linux and macOS are release targets. Actual publication, cross-platform release jobs, and the two-person usability trial require external execution; local test success is not that evidence.
+
+## Format clarifications
+
+- Head `current` and each historical entry include the full VersionMeta. Section 8.7 prose requires full metadata but its abbreviated field listing omits name/tags/TTL; full metadata is necessary for content-free listing.
+- Deterministic CBOR uses RFC 8949 core deterministic ordering by encoded key bytes, recursively.
+- Audit records omit plaintext namespace paths and names (stricter than section 10.3, consistent with sections 0/3).
+- Local CAS uses standard-library advisory file locks, available in the tested Rust toolchain (1.100.1).
+
+## Implemented MVP checkpoint
+
+The local workflow is implemented end to end: suite-1 crypto and binary format, local/memory/S3 backends, the versioned object engine, SQLite rollback memory, scoped credentials, lockerd, CLI, five rmcp tools, checkpoints, lossless Markdown import/export, and the PyO3 IPC SDK. All ten proposed crate names returned 404 (available) from crates.io on 2026-12-16; no packages were published.
+
+The current implementation is a working pre-release MVP, **not completion of every M0–M8 release acceptance gate**. The original document is retained in spec/MVP.md. Milestones were developed in dependency order; full Ubuntu/macOS CI and human acceptance cannot be certified from this Linux workstation.
+
+### Verified locally
+
+- fmt and Clippy across the workspace/all targets with warnings denied.
+- Rust unit/integration/property tests: deterministic recovery, X-Wing wrapping, chunk boundaries and random sizes up to 2 MiB, per-byte tampering, range reconstruction, checked-in deterministic vectors, TTL/deletion/restore, rollback replay, scope matrix and revocation.
+- Memory and local backend conformance, 1,001-key pagination, 16 tasks × 50 CAS increments; four separate local processes × 200 CAS increments.
+- Two engines produced 200 consecutive versions. Eight concurrent callers of one engine produced 80 versions without false rollback errors.
+- A fake backend ignoring If-Match is rejected by the capability probe.
+- Full real-process CLI/daemon/stdio-MCP cross-agent demo, including ranges, truncation, symlink escape rejection, config backups/idempotence, recovery into a fresh home, author history, and ciphertext/audit canaries.
+- S3 conformance (69.87 seconds) and the same end-to-end flow against disposable RustFS 1.0.7, including second-device recovery and raw-object canary checks. Both official MinIO image registries refused downloads. scripts/test-s3.sh can run the identical suite against a supplied MinIO image.
+- Linux abi3 Python wheel installed into a clean virtual environment; both SDK tests passed. The Windows named-pipe SDK cross-check passed; no Windows daemon is implemented.
+- cargo-dist 0.34.0 validated a plan with 11 artifacts. Hosted installer generation requires a release host. Enabling installers without one triggered an upstream cargo-dist panic, so hosted installers stay disabled. A checksum-verifying local archive installer is supplied instead.
+
+### Remaining release gates
+
+- Unwaived dependency maintenance advisories keep cargo-deny/CI red; see below.
+- Run the macOS/Linux CI matrix, cross-platform archive/wheel jobs, and tests against actual MinIO, AWS and R2 targets as applicable. Native desktop keyring behavior, MCP Inspector, and real Claude/Codex registration handshakes need their platform trials; temporary configuration snapshots and the protocol clients have been tested.
+- Select and configure a release host, publish prebuilt installers/packages and the private security disclosure contact. This checkout's remote is a private Forgejo/Gitea-style host, not a GitHub release destination.
+- Have two new users complete the README demo on clean Linux and macOS machines in under five minutes and record real timings. The scripted test is not a substitute for those observations.
+
+### Explicit implementation choices
+
+- Tokio Unix sockets serve Linux/macOS. Python's Windows client uses a named pipe; native Windows daemon support remains deferred as allowed for the MVP's non-blocking Windows target.
+- CLI source reads and admin import/export use explicit local paths. MCP source/save_to paths are constrained to its working directory plus configured roots. Existing symlinks that escape a root are rejected. Export rejects traversal and sidecar collisions.
+- Retained tombstone heads preserve monotonic version numbers after data purge. They and their empty current-version file remain; old content is purged after 30 days. GC gives unreferenced version files a one-hour grace period so an in-flight writer cannot lose its newly uploaded data. The purge interval is fixed at the specified default in this MVP.
+- Namespace keyrings and index IDs follow the byte-string CBOR representation. Head entries carry full metadata to support listing without reading version content. Range reads fetch headers and selected chunks and validate stored object length through backend metadata.
+- Revocation is checked before every request; idle sessions close on a 250 ms timer. Audit records identify token IDs and operations without names/content. There is no application trace subscriber that could dump request bodies.
+- Sources use the stable toolchain tested here, Rust 1.100.1; rust-version is 1.100. Dependency versions are exact-pinned; unused suggested dependencies were omitted. Futures-util 0.3.34 replaced the initial 0.3.31 pin and removed the pin-utils maintenance advisory.
+- Standard Clippy warnings are denied. The broad pedantic lint group is not enabled; conversions at binary-format boundaries are checked by bounds validation and tests. CLI coverage is end-to-end assertions rather than insta golden snapshots. The MCP stdio acceptance harness is a scripted JSON-RPC client rather than an rmcp client, to also test wire compatibility independently.
+- The doctor command verifies format, key availability, backend access and optional CAS support. It reports local UTC but does not claim to measure remote clock skew.
+- Local artifacts target the build host's glibc (the Python wheel is manylinux_2_39); broader baseline compatibility needs the release jobs. No hosted service, semantic search, external model calls, key rotation or other deferred feature was added.
+
+## Dependency advisory assessment — 2026-12-16
+
+Cargo audit reports **zero known vulnerabilities** and five maintenance warnings. Cargo deny passes license, source and ban checks, but fails its unmaintained-advisory gate. These are informational maintenance advisories with no patched versions, not discovered exploitable vulnerabilities. No waiver or risk acceptance was entered.
+
+| Advisory | Resolved package | Dependency path / disposition |
+|---|---|---|
+| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543) | chrono 0.4.46 | Direct clock/date handling, and transitive through required object_store/rmcp/schemars. Migrating direct code alone cannot remove it. Await compatible parent updates or an owner-approved replacement plan. |
+| [RUSTSEC-2026-0542](https://rustsec.org/advisories/RUSTSEC-2026-0542) | humantime 2.4.0 | The spec explicitly selected it for TTLs. A maintained duration parser is a follow-up migration. |
+| [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371) | zbus_names 4.3.5 | keyring → zbus-secret-service-keyring-store → zbus; parent stack needs migration. |
+| [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370) | zvariant 5.15.1 | Same Linux OS-keyring stack; functionality moved into zbus 6. |
+| [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372) | zvariant_derive 5.15.1 | Same Linux OS-keyring stack. |
+
+The dependency alert skill was used for the read-only path/advisory assessment. The initial pin-utils warning was eliminated by selecting the current direct futures-util release during this greenfield implementation. No vulnerable dependency patch or external alert dismissal was performed. The Apache-2.0 WITH LLVM-exception license used by PyO3's target-lexicon build dependency was added to the explicit license list.
+
+Client config references checked: [Codex MCP](https://developers.openai.com/codex/mcp/), [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Cursor-compatible MCP config](https://cursor.com/docs/context/mcp), [Claude Desktop path in the official MCP SDK](https://py.sdk.modelcontextprotocol.io/api/mcp/cli/claude/). X-Wing's crate README identifies draft revision 06.
+
+Assessment inventory: `Cargo.lock` SHA-256 `cc7c4550c320a5282ea8c748f33db6c382cf8a56f69a21ad2e0dd4ab72c68d5a`. At assessment this was the newly authored, uncommitted MVP checkout; no deployed artifact was assessed.

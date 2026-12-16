@@ -1,0 +1,70 @@
+{
+  "type": "object",
+  "properties": {
+    "namespace": {
+      "type": "string",
+      "description": "e.g. projects/symbiont or memory/decisions"
+    },
+    "name": {
+      "type": "string",
+      "description": "Object name, may contain /. e.g. architecture-review.md"
+    },
+    "content": {
+      "type": "string",
+      "description": "Content to store. Use this OR source."
+    },
+    "encoding": {
+      "type": "string",
+      "enum": [
+        "utf8",
+        "base64"
+      ],
+      "default": "utf8"
+    },
+    "source": {
+      "type": "string",
+      "description": "Path to a local file to store instead of content. Must be inside an allowed root (default: the MCP server's working directory)."
+    },
+    "content_type": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "ttl": {
+      "type": "string",
+      "description": "e.g. 90d, 12h, or an RFC 3339 time"
+    },
+    "if_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Only write if the current version equals this. 0 = only if it does not exist yet."
+    }
+  },
+  "required": [
+    "namespace",
+    "name"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "content"
+      ]
+    },
+    {
+      "required": [
+        "source"
+      ]
+    }
+  ]
+}

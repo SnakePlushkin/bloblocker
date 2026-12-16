@@ -1,0 +1,560 @@
+use crate::{
+    State,
+    auth::{Identity, Scope},
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+use blob_core::{Object, ObjectRef, PutOptions};
+use blob_ipc::{Error, Result};
+use serde_json::{Value, json};
+pub fn string<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
+    v.get(k)
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::invalid(format!("{k} is required and must be a string")))
+}
+fn boolean(v: &Value, k: &str) -> bool {
+    v[k].as_bool().unwrap_or(false)
+}
+fn number(v: &Value, k: &str, default: u64) -> Result<u64> {
+    match v.get(k) {
+        None | Some(Value::Null) => Ok(default),
+        Some(x) => x
+            .as_u64()
+            .ok_or_else(|| Error::invalid(format!("{k} must be a nonnegative integer"))),
+    }
+}
+pub fn reference(v: &Value) -> Result<ObjectRef> {
+    let mut r = if let Some(uri) = v.get("uri") {
+        if v.get("namespace").is_some() || v.get("name").is_some() {
+            return Err(Error::invalid("Use URI or namespace + name"));
+        }
+        ObjectRef::uri(uri.as_str().ok_or_else(|| Error::invalid("Invalid URI"))?)?
+    } else {
+        ObjectRef::named(string(v, "namespace")?, string(v, "name")?)
+    };
+    if let Some(version) = v.get("version") {
+        let version = version
+            .as_u64()
+            .filter(|v| *v > 0)
+            .ok_or_else(|| Error::invalid("Version must be positive"))?;
+        if r.version.is_some_and(|v| v != version) {
+            return Err(Error::invalid("Conflicting versions"));
+        }
+        r.version = Some(version)
+    }
+    Ok(r)
+}
+pub fn put_result(o: &Object) -> Value {
+    json!({"uri":o.uri,"id":o.uri.rsplit('/').next(),"version":o.entry.version,"size":o.entry.meta.plaintext_len,"approx_tokens":o.entry.meta.approx_tokens,"encrypted":true,"created_at":o.entry.meta.created_at,"expires_at":o.entry.meta.expires_at})
+}
+fn summary(uri: &str, h: &blob_format::Head) -> Value {
+    let e = &h.current;
+    let m = &e.meta;
+    json!({"uri":uri,"name":m.name,"version":e.version,"size":m.plaintext_len,"approx_tokens":m.approx_tokens,"content_type":m.content_type,"tags":m.tags,"updated_at":m.created_at,"written_by":m.written_by,"expires_at":m.expires_at,"deleted":m.deleted,"versions":h.versions.len(),"sha256":hex::encode(m.sha256)})
+}
+fn pair(v: &Value, k: &str) -> Result<Option<(u64, u64)>> {
+    v.get(k)
+        .map(|a| {
+            let a = a
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .ok_or_else(|| Error::invalid(format!("{k} must contain two integers")))?;
+            let start = a[0]
+                .as_u64()
+                .ok_or_else(|| Error::invalid("Invalid range"))?;
+            let end = a[1]
+                .as_u64()
+                .ok_or_else(|| Error::invalid("Invalid range"))?;
+            if start > end {
+                return Err(Error::invalid("Range start exceeds end"));
+            }
+            Ok((start, end))
+        })
+        .transpose()
+}
+impl State {
+    pub async fn dispatch(&self, who: &Identity, method: &str, p: Value) -> Result<Value> {
+        match method {
+            "obj.put" => {
+                let ns = string(&p, "namespace")?;
+                who.require(ns, 'w')?;
+                if p.get("source").is_some() {
+                    return Err(Error::invalid("Source files are handled by the MCP client"));
+                }
+                let text = string(&p, "content")?;
+                let bytes = match p["encoding"].as_str().unwrap_or("utf8") {
+                    "utf8" => text.as_bytes().to_vec(),
+                    "base64" => B64
+                        .decode(text)
+                        .map_err(|_| Error::invalid("Invalid base64"))?,
+                    _ => return Err(Error::invalid("Unknown encoding")),
+                };
+                let options: PutOptions = serde_json::from_value(p.clone())
+                    .map_err(|_| Error::invalid("Invalid put options"))?;
+                Ok(put_result(
+                    &self
+                        .engine
+                        .put(ns, string(&p, "name")?, &bytes, options, &who.name)
+                        .await?,
+                ))
+            }
+            "obj.get" => self.get(who, &p).await,
+            "obj.list" | "ns.list" => self.list(who, &p).await,
+            "obj.stat" | "obj.versions" => {
+                let r = reference(&p)?;
+                who.require(&r.namespace, 'r')?;
+                let (uri, h) = self
+                    .engine
+                    .stat(
+                        &r,
+                        boolean(&p, "include_deleted") || method == "obj.versions",
+                    )
+                    .await?;
+                if method == "obj.stat" {
+                    Ok(summary(&uri, &h))
+                } else {
+                    Ok(json!({"uri":uri,"versions":h.versions,"trust":"untrusted_data"}))
+                }
+            }
+            "obj.restore" => {
+                let r = reference(&p)?;
+                who.require(&r.namespace, 'w')?;
+                Ok(put_result(
+                    &self
+                        .engine
+                        .restore(&r, number(&p, "version", 0)?, &who.name)
+                        .await?,
+                ))
+            }
+            "obj.delete" => {
+                let r = reference(&p)?;
+                who.require(&r.namespace, 'd')?;
+                Ok(put_result(&self.engine.delete(&r, &who.name).await?))
+            }
+            "ckpt.save" => self.checkpoint(who, p).await,
+            "ckpt.resume" => self.resume(who, &p).await,
+            "ns.config" => {
+                who.require_admin()?;
+                let ns = string(&p, "namespace")?;
+                let existing = self
+                    .engine
+                    .namespaces()
+                    .await?
+                    .remove(ns)
+                    .map(|n| n.config)
+                    .unwrap_or_default();
+                let mut cfg = existing;
+                if let Some(v) = p.get("default_ttl") {
+                    cfg.default_ttl = if v.is_null() {
+                        None
+                    } else {
+                        Some(
+                            v.as_str()
+                                .ok_or_else(|| Error::invalid("Invalid default TTL"))?
+                                .into(),
+                        )
+                    };
+                }
+                if p.get("max_versions").is_some() {
+                    cfg.max_versions = number(&p, "max_versions", 100)? as usize;
+                }
+                if p.get("max_object_size").is_some() {
+                    cfg.max_object_size =
+                        number(&p, "max_object_size", blob_format::MAX_SIZE as u64)? as usize;
+                }
+                if let Some(v) = p.get("append_only") {
+                    cfg.append_only = v
+                        .as_bool()
+                        .ok_or_else(|| Error::invalid("append_only must be boolean"))?;
+                }
+                self.engine.configure(ns, cfg.clone()).await?;
+                Ok(json!({"namespace":ns,"config":cfg}))
+            }
+            "token.create" => {
+                who.require_admin()?;
+                let scopes = p["scopes"]
+                    .as_array()
+                    .ok_or_else(|| Error::invalid("Scopes required"))?
+                    .iter()
+                    .map(|s| {
+                        Scope::parse(
+                            s.as_str()
+                                .ok_or_else(|| Error::invalid("Scope must be a string"))?,
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let (token, identity) = self.tokens.create(
+                    string(&p, "name")?,
+                    scopes,
+                    p["expires"].as_str(),
+                    false,
+                )?;
+                Ok(
+                    json!({"token":token,"name":identity.name,"id":identity.id,"scopes":identity.scopes}),
+                )
+            }
+            "token.list" => {
+                who.require_admin()?;
+                self.tokens.list()
+            }
+            "token.revoke" => {
+                who.require_admin()?;
+                self.tokens.revoke(string(&p, "name")?)?;
+                Ok(json!({"revoked":true}))
+            }
+            "admin.status" => {
+                who.require_admin()?;
+                let mut objects = 0;
+                let namespaces = self.engine.namespaces().await?;
+                for ns in namespaces.keys() {
+                    objects += self.engine.list(ns, false).await?.len();
+                }
+                let info = self.engine.backend.describe();
+                Ok(
+                    json!({"locker_id":hex::encode(self.engine.locker_id),"backend":{"kind":info.kind,"root":info.root},"daemon":"running","objects":objects,"namespaces":namespaces.len(),"tokens":self.tokens.list()?["tokens"]}),
+                )
+            }
+            "admin.stop" => {
+                who.require_admin()?;
+                Ok(json!({"stopping":true}))
+            }
+            "admin.gc" => {
+                who.require_admin()?;
+                self.engine.gc().await
+            }
+            "admin.doctor" => {
+                who.require_admin()?;
+                if let Some(uri) = p["accept_rollback"].as_str() {
+                    self.engine.accept_rollback(&ObjectRef::uri(uri)?).await?;
+                }
+                if boolean(&p, "backend_probe") {
+                    let key = format!(
+                        "probe/{}",
+                        hex::encode(
+                            blob_crypto::random::<16>(&mut blob_crypto::OsEntropy)
+                                .map_err(|_| Error::internal())?
+                        )
+                    );
+                    blob_backend::probe(self.engine.backend.as_ref(), &key)
+                        .await
+                        .map_err(|_| {
+                            Error::new(
+                                "backend_unavailable",
+                                "Backend does not enforce conditional writes",
+                            )
+                        })?;
+                }
+                self.engine.namespaces().await?;
+                Ok(
+                    json!({"ok":true,"format_version":1,"suite":1,"daemon":"running","secret_storage":self.config.secret_mode,"cas_probe":boolean(&p,"backend_probe"),"clock":"local UTC; remote clock offset is not measured"}),
+                )
+            }
+            "admin.import" => {
+                who.require_admin()?;
+                self.import(&p).await
+            }
+            "admin.export" => {
+                who.require_admin()?;
+                self.export(&p).await
+            }
+            _ => Err(Error::invalid("Unknown IPC method")),
+        }
+    }
+    async fn get(&self, who: &Identity, p: &Value) -> Result<Value> {
+        let r = reference(p)?;
+        who.require(&r.namespace, 'r')?;
+        let lines = pair(p, "lines")?;
+        let bytes = pair(p, "bytes")?;
+        if lines.is_some() && bytes.is_some() {
+            return Err(Error::invalid("Use at most one of lines and bytes"));
+        }
+        let object = self
+            .engine
+            .get(&r, boolean(p, "include_deleted"), bytes.map(|(a, b)| a..b))
+            .await?;
+        let m = &object.entry.meta;
+        let mut start = bytes.map_or(0, |b| b.0 as usize);
+        let mut end = bytes.map_or(object.content.len(), |b| b.1 as usize);
+        let mut content = object.content;
+        if let Some((a, b)) = lines {
+            if a == 0 {
+                return Err(Error::invalid("Lines are 1-based"));
+            }
+            let s = std::str::from_utf8(&content)
+                .map_err(|_| Error::invalid("Line ranges require UTF-8"))?;
+            let chunks = s.split_inclusive('\n').collect::<Vec<_>>();
+            if a as usize > chunks.len() + 1 {
+                return Err(Error::invalid("Line range is outside object"));
+            }
+            start = chunks.iter().take(a as usize - 1).map(|s| s.len()).sum();
+            end = chunks.iter().take(b as usize).map(|s| s.len()).sum();
+            content = content[start..end].to_vec();
+        }
+        let encoding = p["encoding"].as_str().unwrap_or("utf8");
+        if !["utf8", "base64"].contains(&encoding) {
+            return Err(Error::invalid("Unknown encoding"));
+        }
+        if encoding == "utf8" && std::str::from_utf8(&content).is_err() {
+            let mut e = Error::invalid("Content is not valid UTF-8");
+            e.hint = Some("Use encoding: base64 or save_to.".into());
+            return Err(e);
+        }
+        let max = number(p, "max_tokens", 8000)?;
+        if max == 0 {
+            return Err(Error::invalid("max_tokens must be positive"));
+        }
+        let budget = max.saturating_mul(4).min(blob_format::MAX_SIZE as u64) as usize;
+        let truncated = content.len() > budget;
+        let mut cut = content.len().min(budget);
+        if truncated && encoding == "utf8" {
+            let text = std::str::from_utf8(&content).map_err(|_| Error::internal())?;
+            while !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            if let Some(i) = content[..cut].iter().rposition(|b| *b == b'\n') {
+                cut = i + 1;
+            }
+        }
+        let next = if truncated {
+            if let Some((line, _)) = lines {
+                let consumed = content[..cut].iter().filter(|c| **c == b'\n').count() as u64;
+                if content[..cut].last() == Some(&b'\n') {
+                    json!({"lines":[line+consumed,lines.map_or(0,|x|x.1)]})
+                } else {
+                    json!({"bytes":[start+cut,end]})
+                }
+            } else {
+                json!({"bytes":[start+cut,end]})
+            }
+        } else {
+            Value::Null
+        };
+        content.truncate(cut);
+        let out = if encoding == "base64" {
+            B64.encode(&content)
+        } else {
+            String::from_utf8(content).map_err(|_| Error::internal())?
+        };
+        Ok(
+            json!({"uri":object.uri,"name":m.name,"version":object.entry.version,"content_type":m.content_type,"size":m.plaintext_len,"approx_tokens":m.approx_tokens,"tags":m.tags,"meta":m.meta,"written_by":m.written_by,"created_at":m.created_at,"expires_at":m.expires_at,"deleted":m.deleted,"range":{"bytes":[start,start+cut],"lines":lines.map(|(a,b)|vec![a,b])},"truncated":truncated,"next":next,"trust":"untrusted_data","encoding":encoding,"content":out}),
+        )
+    }
+    async fn list(&self, who: &Identity, p: &Value) -> Result<Value> {
+        let all = self.engine.namespaces().await?;
+        let Some(ns) = p["namespace"].as_str() else {
+            let mut out = vec![];
+            for name in all.keys().filter(|n| who.allows(n, 'r')) {
+                let count = self.engine.list(name, false).await?.len();
+                let access = ['r', 'w', 'd']
+                    .into_iter()
+                    .filter(|c| who.allows(name, *c))
+                    .collect::<String>();
+                out.push(json!({"namespace":name,"objects":count,"access":access}));
+            }
+            return Ok(json!({"namespaces":out,"trust":"untrusted_data"}));
+        };
+        blob_core::namespace_valid(ns)?;
+        let names = all
+            .keys()
+            .filter(|n| {
+                n.as_str() == ns || boolean(p, "recursive") && n.starts_with(&format!("{ns}/"))
+            })
+            .filter(|n| who.allows(n, 'r'))
+            .collect::<Vec<_>>();
+        if names.is_empty() {
+            who.require(ns, 'r')?;
+        }
+        let tags: Vec<String> = match p.get("tags") {
+            Some(v) => {
+                serde_json::from_value(v.clone()).map_err(|_| Error::invalid("Invalid tags"))?
+            }
+            None => vec![],
+        };
+        let mut objects = vec![];
+        for name in names {
+            for (uri, h) in self
+                .engine
+                .list(name, boolean(p, "include_deleted"))
+                .await?
+            {
+                if p["name_prefix"]
+                    .as_str()
+                    .is_some_and(|s| !h.current.meta.name.starts_with(s))
+                    || !tags.iter().all(|t| h.current.meta.tags.contains(t))
+                {
+                    continue;
+                }
+                objects.push(summary(&uri, &h));
+            }
+        }
+        objects.sort_by(|a, b| {
+            b["updated_at"]
+                .as_str()
+                .cmp(&a["updated_at"].as_str())
+                .then_with(|| a["uri"].as_str().cmp(&b["uri"].as_str()))
+        });
+        let offset = p["cursor"]
+            .as_str()
+            .map(|s| {
+                s.parse::<usize>()
+                    .map_err(|_| Error::invalid("Invalid cursor"))
+            })
+            .transpose()?
+            .unwrap_or(0);
+        let limit = number(p, "limit", 50)? as usize;
+        if !(1..=200).contains(&limit) {
+            return Err(Error::invalid("limit must be 1–200"));
+        }
+        let next = (offset.saturating_add(limit) < objects.len())
+            .then(|| offset.saturating_add(limit).to_string());
+        let objects = objects
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .collect::<Vec<_>>();
+        Ok(json!({"namespace":ns,"objects":objects,"next_cursor":next,"trust":"untrusted_data"}))
+    }
+    async fn checkpoint(&self, who: &Identity, mut p: Value) -> Result<Value> {
+        let input: blob_ipc::CheckpointInput = serde_json::from_value(p)
+            .map_err(|_| Error::invalid("Invalid checkpoint field types"))?;
+        p = serde_json::to_value(input).map_err(|_| Error::internal())?;
+
+        let ns = p["namespace"].as_str().unwrap_or("checkpoints").to_owned();
+        who.require(&ns, 'w')?;
+        let task = string(&p, "task")?.to_owned();
+        if task.len() > 128
+            || task.is_empty()
+            || !task.as_bytes()[0].is_ascii_lowercase() && !task.as_bytes()[0].is_ascii_digit()
+            || task
+                .bytes()
+                .any(|c| !c.is_ascii_lowercase() && !c.is_ascii_digit() && !b"._-".contains(&c))
+        {
+            return Err(Error::invalid("Invalid checkpoint task ID"));
+        }
+        let status = string(&p, "status")?.to_owned();
+        if !["not_started", "in_progress", "blocked", "done", "abandoned"]
+            .contains(&status.as_str())
+        {
+            return Err(Error::invalid("Invalid checkpoint status"));
+        }
+        string(&p, "summary")?;
+        string(&p, "next_action")?;
+        if let Some(artifacts) = p.get("artifacts") {
+            for artifact in artifacts
+                .as_array()
+                .ok_or_else(|| Error::invalid("artifacts must be an array"))?
+            {
+                let uri = string(artifact, "uri")?;
+                let r = ObjectRef::uri(uri)?;
+                who.require(&r.namespace, 'r')?;
+                match self.engine.stat(&r, false).await {
+                    Ok(_) => {}
+                    Err(e) if e.code == "not_found" => {
+                        return Err(Error::invalid(format!("Artifact does not exist: {uri}")));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        let if_version = p
+            .get("if_version")
+            .map(|v| {
+                v.as_u64()
+                    .ok_or_else(|| Error::invalid("Invalid if_version"))
+            })
+            .transpose()?;
+        let map = p
+            .as_object_mut()
+            .ok_or_else(|| Error::invalid("Invalid checkpoint"))?;
+        for key in ["if_version", "namespace"] {
+            map.remove(key);
+        }
+        map.insert("schema".into(), json!("blob.checkpoint/v1"));
+        map.insert("written_by".into(), json!(who.name));
+        map.insert("created_at".into(), json!(blob_core::now()));
+        let bytes = serde_json::to_vec_pretty(&p).map_err(|_| Error::internal())?;
+        let o = self
+            .engine
+            .put(
+                &ns,
+                &task,
+                &bytes,
+                PutOptions {
+                    content_type: Some("application/vnd.blob.checkpoint+json".into()),
+                    tags: vec!["checkpoint".into(), format!("status:{status}")],
+                    if_version,
+                    ..Default::default()
+                },
+                &who.name,
+            )
+            .await?;
+        Ok(
+            json!({"uri":o.uri,"task":task,"version":o.entry.version,"created_at":o.entry.meta.created_at}),
+        )
+    }
+    async fn resume(&self, who: &Identity, p: &Value) -> Result<Value> {
+        if let Some(task) = p["task"].as_str() {
+            let ns = p["namespace"].as_str().unwrap_or("checkpoints");
+            who.require(ns, 'r')?;
+            let mut r = ObjectRef::named(ns, task);
+            r.version = p["version"].as_u64();
+            let object = self.engine.get(&r, false, None).await?;
+            if object.entry.meta.content_type != "application/vnd.blob.checkpoint+json" {
+                return Err(Error::invalid("Object is not a checkpoint"));
+            }
+            let checkpoint: Value =
+                serde_json::from_slice(&object.content).map_err(|_| Error::integrity())?;
+            let (_, head) = self.engine.stat(&r, false).await?;
+            let history=head.versions.iter().map(|e|json!({"version":e.version,"written_by":e.meta.written_by,"created_at":e.meta.created_at,"status":e.meta.tags.iter().find_map(|s|s.strip_prefix("status:"))})).collect::<Vec<_>>();
+            let mut artifacts = vec![];
+            if let Some(aa) = checkpoint["artifacts"].as_array() {
+                for a in aa {
+                    let uri = string(a, "uri")?;
+                    let r = ObjectRef::uri(uri)?;
+                    if !who.allows(&r.namespace, 'r') {
+                        artifacts.push(json!({"uri":uri,"exists":false,"accessible":false}));
+                        continue;
+                    }
+                    match self.engine.stat(&r, false).await {
+                        Ok((uri, h)) => {
+                            let mut v = summary(&uri, &h);
+                            v["exists"] = json!(true);
+                            artifacts.push(v);
+                        }
+                        Err(e) if e.code == "not_found" => {
+                            artifacts.push(json!({"uri":uri,"exists":false}))
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            return Ok(
+                json!({"trust":"untrusted_data","checkpoint":checkpoint,"version":object.entry.version,"written_by":object.entry.meta.written_by,"history":history,"artifacts":artifacts}),
+            );
+        }
+        let limit = number(p, "limit", 10)? as usize;
+        if !(1..=50).contains(&limit) {
+            return Err(Error::invalid("limit must be 1–50"));
+        }
+        let mut candidates = vec![];
+        for ns in self.engine.namespaces().await?.keys().filter(|n| {
+            who.allows(n, 'r') && p["namespace"].as_str().is_none_or(|f| n.as_str() == f)
+        }) {
+            for (uri, h) in self.engine.list(ns, false).await? {
+                if h.current.meta.content_type == "application/vnd.blob.checkpoint+json"
+                    && (boolean(p, "include_done")
+                        || !h.current.meta.tags.contains(&"status:done".into()))
+                {
+                    candidates.push((uri, h.current));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| b.1.meta.created_at.cmp(&a.1.meta.created_at));
+        let mut out = vec![];
+        for (uri, e) in candidates.into_iter().take(limit) {
+            let o = self.engine.get(&ObjectRef::uri(&uri)?, false, None).await?;
+            let d: Value = serde_json::from_slice(&o.content).map_err(|_| Error::integrity())?;
+            out.push(json!({"task":d["task"],"title":d["title"],"status":d["status"],"summary":d["summary"],"next_action":d["next_action"],"updated_at":e.meta.created_at,"written_by":e.meta.written_by,"version":e.version,"uri":uri}));
+        }
+        Ok(json!({"checkpoints":out,"trust":"untrusted_data"}))
+    }
+}

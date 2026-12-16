@@ -1,0 +1,140 @@
+//! Authenticated JSON-RPC client shared by CLI, MCP and Python.
+use blob_ipc::{Error, Request, Result};
+use serde_json::{Value, json};
+use std::{path::PathBuf, process::Stdio};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+pub fn home() -> Result<PathBuf> {
+    if let Some(p) = std::env::var_os("BLOB_HOME") {
+        return std::path::absolute(p).map_err(|_| Error::invalid("Invalid BLOB_HOME"));
+    }
+    directories::BaseDirs::new()
+        .map(|d| d.home_dir().join(".blob"))
+        .ok_or_else(|| Error::invalid("Cannot locate home directory; set BLOB_HOME"))
+}
+pub fn socket() -> Result<PathBuf> {
+    if std::env::var_os("BLOB_HOME").is_none()
+        && let Some(r) = std::env::var_os("XDG_RUNTIME_DIR")
+    {
+        return Ok(PathBuf::from(r).join("blob/lockerd.sock"));
+    }
+    Ok(home()?.join("run/lockerd.sock"))
+}
+pub fn token() -> Result<String> {
+    if let Ok(t) = std::env::var("BLOB_TOKEN") {
+        return Ok(t);
+    }
+    std::fs::read_to_string(home()?.join("admin.token"))
+        .map(|s| s.trim().into())
+        .map_err(|_| Error::new("forbidden", "No token; set BLOB_TOKEN or run blob init"))
+}
+pub async fn read_frame<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+) -> Result<Option<Value>> {
+    let mut data = Vec::new();
+    let n = reader
+        .take((blob_ipc::MAX_FRAME + 1) as u64)
+        .read_until(b'\n', &mut data)
+        .await
+        .map_err(|_| Error::new("daemon_unavailable", "Connection closed"))?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if data.len() > blob_ipc::MAX_FRAME || data.last() != Some(&b'\n') {
+        return Err(Error::invalid("IPC frame too large or truncated"));
+    }
+    serde_json::from_slice(&data)
+        .map(Some)
+        .map_err(|_| Error::invalid("Invalid JSON-RPC message"))
+}
+#[cfg(unix)]
+type LocalStream = tokio::net::UnixStream;
+#[cfg(windows)]
+type LocalStream = tokio::net::windows::named_pipe::NamedPipeClient;
+#[cfg(unix)]
+async fn open_stream(path: &std::path::Path) -> std::io::Result<LocalStream> {
+    LocalStream::connect(path).await
+}
+#[cfg(windows)]
+async fn open_stream(_path: &std::path::Path) -> std::io::Result<LocalStream> {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    home().map_err(std::io::Error::other)?.hash(&mut hash);
+    tokio::net::windows::named_pipe::ClientOptions::new()
+        .open(format!(r"\\.\pipe\lockerd-{:016x}", hash.finish()))
+}
+pub struct Client {
+    stream: BufReader<LocalStream>,
+    next: u64,
+}
+impl Client {
+    pub async fn connect(token: &str, autostart: bool) -> Result<Self> {
+        let path = socket()?;
+        let mut stream = open_stream(&path).await;
+        if stream.is_err() && autostart {
+            let binary = std::env::var_os("BLOB_BINARY").unwrap_or_else(|| "blob".into());
+            let _ = std::process::Command::new(binary)
+                .args(["daemon", "run"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            for _ in 0..30 {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                stream = open_stream(&path).await;
+                if stream.is_ok() {
+                    break;
+                }
+            }
+        }
+        let stream = stream.map_err(|_| {
+            Error::new(
+                "daemon_unavailable",
+                "Daemon unavailable; run blob daemon start",
+            )
+        })?;
+        let mut c = Self {
+            stream: BufReader::new(stream),
+            next: 1,
+        };
+        c.call("auth.hello",json!({"token":token,"client_name":"blob-client","client_version":env!("CARGO_PKG_VERSION")})).await?;
+        Ok(c)
+    }
+    pub async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        let id = self.next;
+        self.next += 1;
+        let request = Request {
+            jsonrpc: "2.0".into(),
+            id: json!(id),
+            method: method.into(),
+            params,
+        };
+        let mut b = serde_json::to_vec(&request).map_err(|_| Error::internal())?;
+        if b.len() > blob_ipc::MAX_FRAME {
+            return Err(Error::new("too_large", "Request exceeds IPC limit"));
+        }
+        b.push(b'\n');
+        self.stream
+            .get_mut()
+            .write_all(&b)
+            .await
+            .map_err(|_| Error::new("daemon_unavailable", "Daemon disconnected"))?;
+        let response = read_frame(&mut self.stream)
+            .await?
+            .ok_or_else(|| Error::new("forbidden", "Connection closed or token revoked"))?;
+        if response["id"] != id {
+            return Err(Error::internal());
+        }
+        if let Some(error) = response.get("error") {
+            return Err(
+                serde_json::from_value(error["data"].clone()).unwrap_or_else(|_| Error::internal())
+            );
+        }
+        response.get("result").cloned().ok_or_else(Error::internal)
+    }
+}
+pub async fn call(method: &str, params: Value) -> Result<Value> {
+    Client::connect(&token()?, true)
+        .await?
+        .call(method, params)
+        .await
+}

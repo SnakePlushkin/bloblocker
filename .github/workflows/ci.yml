@@ -1,0 +1,54 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build -p blob-cli --locked
+      - run: python3 demo/e2e.py
+        env:
+          BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+      - run: python3 -m pip install . pytest
+      - run: python3 -m pytest python/tests -q
+        env:
+          BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      # Maintenance advisories are intentionally NOT suppressed. See DECISIONS.md.
+      - run: cargo deny check
+      - run: cargo audit
+        if: always()
+  s3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install awscli
+      - run: cargo build -p blob-cli --locked
+      - run: bash scripts/test-s3.sh

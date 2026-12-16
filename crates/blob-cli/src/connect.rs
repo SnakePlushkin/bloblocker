@@ -1,0 +1,249 @@
+use blob_ipc::{Error, Result};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+fn backup(p: &Path) -> Result<Option<PathBuf>> {
+    if !p.exists() {
+        return Ok(None);
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| Error::internal())?
+        .as_nanos();
+    let path = PathBuf::from(format!("{}.blob-backup-{stamp}", p.display()));
+    std::fs::copy(p, &path).map_err(|_| Error::invalid("Cannot back up client config"))?;
+    blob_backend::private_file(&path).map_err(|_| Error::internal())?;
+    Ok(Some(path))
+}
+pub async fn connect(
+    client: &str,
+    mut scopes: Vec<String>,
+    preset: Option<&str>,
+    config_file: Option<&Path>,
+) -> Result<Value> {
+    if !["claude-code", "codex", "cursor", "claude-desktop", "print"].contains(&client) {
+        return Err(Error::invalid(
+            "Unknown client; use claude-code, codex, cursor, claude-desktop or print",
+        ));
+    }
+    if let Some(preset) = preset {
+        if preset != "safe" {
+            return Err(Error::invalid("Unknown scope preset"));
+        }
+        if !scopes.is_empty() {
+            return Err(Error::invalid("Use --scope or --scope-preset"));
+        }
+        scopes = vec![
+            "projects/**:rw".into(),
+            "checkpoints:rw".into(),
+            "memory/**:r".into(),
+        ];
+    }
+    if scopes.is_empty() {
+        scopes.push("**:rw".into());
+    }
+    for s in &scopes {
+        lockerd::auth::Scope::parse(s)?;
+    }
+    let token_path = blob_client::home()?
+        .join("connections")
+        .join(format!("{client}.json"));
+    let saved = std::fs::read(&token_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let token = if let Some(saved) = saved.filter(|s| s["scopes"] == json!(scopes)) {
+        if let Some(token) = saved["token"].as_str() {
+            if blob_client::Client::connect(token, false).await.is_ok() {
+                Some(token.to_owned())
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let token = match token {
+        Some(t) => t,
+        None => {
+            let _ = blob_client::call("token.revoke", json!({"name":client})).await;
+            let t =
+                blob_client::call("token.create", json!({"name":client,"scopes":scopes})).await?;
+            let token = t["token"].as_str().ok_or_else(Error::internal)?.to_owned();
+            lockerd::config::private_write(
+                &token_path,
+                &serde_json::to_vec(&json!({"token":token,"scopes":scopes}))
+                    .map_err(|_| Error::internal())?,
+            )?;
+            token
+        }
+    };
+    let executable = std::env::current_exe().map_err(|_| Error::internal())?;
+    let mut env = json!({"BLOB_TOKEN":token});
+    if let Some(p) = std::env::var_os("BLOB_HOME") {
+        env["BLOB_HOME"] = json!(p);
+    }
+    let server = json!({"command":executable,"args":["mcp"],"env":env});
+    if client == "print" {
+        return Ok(json!({"mcpServers":{"blob":server}}));
+    }
+    let user_home = directories::BaseDirs::new()
+        .ok_or_else(Error::internal)?
+        .home_dir()
+        .to_owned();
+    if client == "claude-code" && config_file.is_none() {
+        let config = user_home.join(".claude.json");
+        let existing = std::fs::read(&config)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .unwrap_or_default();
+        let current = &existing["mcpServers"]["blob"];
+        if current["command"] == server["command"]
+            && current["args"] == server["args"]
+            && current["env"] == server["env"]
+        {
+            return Ok(json!({"client":client,"configured":true,"changed":false,"path":config}));
+        }
+        let bak = backup(&config)?;
+        if current.is_object() {
+            let removed = std::process::Command::new("claude")
+                .args(["mcp", "remove", "--scope", "user", "blob"])
+                .output()
+                .map_err(|_| Error::invalid("Could not update Claude MCP registration"))?;
+            if !removed.status.success() {
+                return Err(Error::invalid(
+                    "Claude CLI refused to update its existing blob entry",
+                ));
+            }
+        }
+        let mut cmd = std::process::Command::new("claude");
+        cmd.args(["mcp", "add", "--scope", "user", "blob", "-e"])
+            .arg(format!("BLOB_TOKEN={token}"));
+        if let Some(p) = std::env::var_os("BLOB_HOME") {
+            cmd.arg("-e")
+                .arg(format!("BLOB_HOME={}", PathBuf::from(p).display()));
+        }
+        cmd.arg("--").arg(&executable).arg("mcp");
+        match cmd.output() {
+            Ok(out) if out.status.success() => {
+                return Ok(json!({"client":client,"configured":true,"backup":bak}));
+            }
+            Ok(_) => {
+                return Ok(
+                    json!({"client":client,"configured":false,"reason":"Claude CLI declined registration (an existing blob entry may need removal)","backup":bak,"mcpServers":{"blob":server}}),
+                );
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(
+                    json!({"client":client,"configured":false,"reason":"Claude CLI is not on PATH","command":format!("claude mcp add --scope user blob -e BLOB_TOKEN={token} -- '{}' mcp",executable.display()),"mcpServers":{"blob":server}}),
+                );
+            }
+            Err(_) => return Err(Error::invalid("Could not run Claude CLI")),
+        }
+    }
+    let path = if let Some(path) = config_file {
+        path.to_owned()
+    } else {
+        match client {
+            "codex" => std::env::var_os("CODEX_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| user_home.join(".codex"))
+                .join("config.toml"),
+            "cursor" => user_home.join(".cursor/mcp.json"),
+            "claude-desktop" => {
+                if cfg!(target_os = "macos") {
+                    user_home.join("Library/Application Support/Claude/claude_desktop_config.json")
+                } else {
+                    std::env::var_os("XDG_CONFIG_HOME")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| user_home.join(".config"))
+                        .join("Claude/claude_desktop_config.json")
+                }
+            }
+            _ => return Err(Error::invalid("Unknown client")),
+        }
+    };
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let updated = if client == "codex" {
+        let mut config = if old.is_empty() {
+            toml::Value::Table(Default::default())
+        } else {
+            toml::from_str::<toml::Value>(&old)
+                .map_err(|_| Error::invalid("Cannot parse existing Codex config"))?
+        };
+        let table = config
+            .as_table_mut()
+            .ok_or_else(|| Error::invalid("Invalid Codex config"))?;
+        let servers = table
+            .entry("mcp_servers")
+            .or_insert_with(|| toml::Value::Table(Default::default()))
+            .as_table_mut()
+            .ok_or_else(|| Error::invalid("Invalid mcp_servers table"))?;
+        let value: toml::Value = serde_json::from_value(server).map_err(|_| Error::internal())?;
+        if servers.get("blob") == Some(&value) {
+            return Ok(json!({"client":client,"configured":true,"changed":false,"path":path}));
+        }
+        servers.insert("blob".into(), value);
+        toml::to_string_pretty(&config).map_err(|_| Error::internal())?
+    } else {
+        let mut config = if old.is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str::<Value>(&old)
+                .map_err(|_| Error::invalid("Cannot parse client config"))?
+        };
+        if config["mcpServers"]["blob"] == server {
+            return Ok(json!({"client":client,"configured":true,"changed":false,"path":path}));
+        }
+        let obj = config
+            .as_object_mut()
+            .ok_or_else(|| Error::invalid("Client config must be an object"))?;
+        let servers = obj
+            .entry("mcpServers")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(|| Error::invalid("mcpServers must be an object"))?;
+        servers.insert("blob".into(), server);
+        serde_json::to_string_pretty(&config).map_err(|_| Error::internal())?
+    };
+    let bak = backup(&path)?;
+    lockerd::config::private_write(&path, updated.as_bytes())?;
+    Ok(json!({"client":client,"configured":true,"changed":true,"path":path,"backup":bak}))
+}
+pub fn install_daemon() -> Result<Value> {
+    let base = directories::BaseDirs::new().ok_or_else(Error::internal)?;
+    let executable = std::env::current_exe().map_err(|_| Error::internal())?;
+    let (path, content) = if cfg!(target_os = "macos") {
+        let escape = |s: String| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        };
+        (
+            base.home_dir()
+                .join("Library/LaunchAgents/com.blob.locker.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>Label</key><string>com.blob.locker</string><key>ProgramArguments</key><array><string>{}</string><string>daemon</string><string>run</string></array><key>RunAtLoad</key><true/></dict></plist>",
+                escape(executable.display().to_string())
+            ),
+        )
+    } else {
+        let binary = executable
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%");
+        (
+            base.config_dir().join("systemd/user/blob-locker.service"),
+            format!(
+                "[Unit]\nDescription=blob.locker encrypted agent memory\n[Service]\nExecStart=\"{binary}\" daemon run\nRestart=on-failure\n[Install]\nWantedBy=default.target\n"
+            ),
+        )
+    };
+    let bak = backup(&path)?;
+    lockerd::config::private_write(&path, content.as_bytes())?;
+    Ok(
+        json!({"installed":path,"backup":bak,"next":if cfg!(target_os="macos"){ "Load the launch agent with launchctl bootstrap gui/$UID <path>" }else{ "systemctl --user daemon-reload && systemctl --user enable --now blob-locker" }}),
+    )
+}
