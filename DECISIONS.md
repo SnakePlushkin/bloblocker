@@ -78,14 +78,14 @@ The current implementation is a working pre-release MVP, **not completion of eve
 - Two engines produced 200 consecutive versions. Eight concurrent callers of one engine produced 80 versions without false rollback errors.
 - A fake backend ignoring If-Match is rejected by the capability probe.
 - Full real-process CLI/daemon/stdio-MCP cross-agent demo, including ranges, truncation, symlink escape rejection, config backups/idempotence, recovery into a fresh home, author history, and ciphertext/audit canaries.
-- S3 conformance (69.87 seconds) and the same end-to-end flow against disposable RustFS 1.0.7, including second-device recovery and raw-object canary checks. Both official MinIO image registries refused downloads. scripts/test-s3.sh can run the identical suite against a supplied MinIO image.
+- S3 conformance and the same end-to-end flow against disposable RustFS 1.0.7 and actual MinIO built from official source commit `7aac2a2c5b7c`, including second-device recovery and raw-object canary checks. Retired/denied MinIO binary downloads were avoided by building the pinned Go module.
 - Linux abi3 Python wheel installed into a clean virtual environment; both SDK tests passed. The Windows named-pipe SDK cross-check passed; no Windows daemon is implemented.
 - cargo-dist 0.34.0 validated a plan with 11 artifacts. Hosted installer generation requires a release host. Enabling installers without one triggered an upstream cargo-dist panic, so hosted installers stay disabled. A checksum-verifying local archive installer is supplied instead.
 
 ### Remaining release gates
 
 - Dependency maintenance advisories were removed in the release follow-up below; cargo-deny and cargo-audit now pass.
-- Run the macOS/Linux CI matrix, cross-platform archive/wheel jobs, and tests against actual MinIO, AWS and R2 targets as applicable. Native Linux keyring behavior and MCP Inspector now pass. Native macOS keyring behavior and real Claude/Codex registration handshakes still need their platform trials; temporary configuration snapshots and the protocol clients have been tested.
+- Run the registered Forgejo CI runners and native macOS build, keychain and SDK tests. Linux archives and manylinux wheels for x86_64/ARM64 and the macOS universal2 wheel are built locally. Linux x86_64 runtime, actual MinIO, native Linux keyring and MCP Inspector pass. Both installed Claude Code and Codex CLIs recognize generated registration using isolated configuration; no paid model call was made. ARM64/macOS native execution, the optional Windows wheel/runtime and live AWS/R2 trials remain unverified.
 - Publish prebuilt installers/packages on the existing repository host. The owner supplied security@thirdkey.ai as the private disclosure contact. This checkout's remote is a private Forgejo/Gitea-style host, not a GitHub release destination.
 - Have two new users complete the README demo on clean Linux and macOS machines in under five minutes and record real timings. The scripted test is not a substitute for those observations.
 
@@ -96,10 +96,10 @@ The current implementation is a working pre-release MVP, **not completion of eve
 - Retained tombstone heads preserve monotonic version numbers after data purge. They and their empty current-version file remain; old content is purged after 30 days. GC gives unreferenced version files a one-hour grace period so an in-flight writer cannot lose its newly uploaded data. The purge interval is fixed at the specified default in this MVP.
 - Namespace keyrings and index IDs follow the byte-string CBOR representation. Head entries carry full metadata to support listing without reading version content. Range reads fetch headers and selected chunks and validate stored object length through backend metadata.
 - Revocation is checked before every request; idle sessions close on a 250 ms timer. Audit records identify token IDs and operations without names/content. There is no application trace subscriber that could dump request bodies.
-- Sources use the stable toolchain tested here, Rust 1.100.1; rust-version is 1.100. Dependency versions are exact-pinned; unused suggested dependencies were omitted. Futures-util 0.3.34 replaced the initial 0.3.31 pin and removed the pin-utils maintenance advisory.
+- Sources use the stable toolchain tested here, Rust 1.100.1; rust-version is 1.100. Dependency versions are exact-pinned; unused suggested dependencies were omitted. The initial futures-util upgrade removed the pin-utils maintenance advisory; the S3 migration later removed the direct futures-util dependency.
 - Standard Clippy warnings are denied. The broad pedantic lint group is not enabled; conversions at binary-format boundaries are checked by bounds validation and tests. CLI coverage is end-to-end assertions rather than insta golden snapshots. The MCP stdio acceptance harness is a scripted JSON-RPC client rather than an rmcp client, to also test wire compatibility independently.
 - The doctor command verifies format, key availability, backend access and optional CAS support. It reports local UTC but does not claim to measure remote clock skew.
-- Local artifacts target the build host's glibc (the Python wheel is manylinux_2_39); broader baseline compatibility needs the release jobs. No hosted service, semantic search, external model calls, key rotation or other deferred feature was added.
+- Release follow-up Linux artifacts target glibc 2.28 with Zig; the earlier host-specific wheel was replaced. No hosted service, semantic search, external model calls, key rotation or other deferred feature was added.
 
 ## Initial dependency advisory assessment — 2026-12-16 (superseded)
 
@@ -132,5 +132,15 @@ After the owner requested the remaining work, all five unmaintained packages wer
 - Native Linux Secret Service was verified in a private D-Bus session and disposable GNOME keyring: no plaintext key file, daemon restart and successful decryption. The desktop keyring was not altered.
 - All 21 Rust tests, fmt and Clippy pass, along with the local acceptance flow and RustFS conformance (68.24 seconds) plus S3 acceptance flow. Official MCP Inspector 2.19.0 with Node 26.12.1 discovers all five tools and completes put/get.
 - SECURITY.md now publishes the owner-selected security@thirdkey.ai contact.
+
+## Release follow-up — packaging and acceptance
+
+- `cargo-zigbuild` 0.25.0 and Zig 0.17.1 produced Linux x86_64/ARM64 CLI binaries with a maximum required glibc symbol version of 2.28. Maturin 1.16.0 produced both manylinux_2_28 abi3 wheels and a macOS universal2 abi3 wheel. The macOS cross-build emitted an SDK-discovery warning; it is an unvalidated artifact until native import/runtime tests pass.
+- The installed x86_64 release passed the complete local and actual MinIO flows, Linux Secret Service restart/recovery, both Python SDK tests, and installation/acceptance in fresh Debian Bookworm and Ubuntu 24.04 containers. Native macOS and ARM64 execution are not inferred from those results.
+- Existing Claude Code and Codex CLIs recognized their generated MCP registrations. The harness uses `CLAUDE_CONFIG_DIR`, an explicit TOML file, and transient CLI overrides; user registrations are unchanged. This verifies the M7 listing/config requirement, not a live cross-model usability session.
+- Forgejo workflows now match the actual repository host. CI includes RustFS and source-built MinIO; native release jobs retain their artifacts for collection across platforms. GitHub workflows remain available for a future mirror. No registered remote runner execution is claimed.
+- The offline and versioned HTTPS installers verify the selected archive bytes before running or copying the CLI, and extract only the executable. The release archive includes the sample app, demo and acceptance instructions. Twelve release-tool tests exercise installation, corruption/missing-checksum rejection, private download headers, dry-run manifests, overwrite refusal, clean-source enforcement and draft preservation on upload failure. ShellCheck checks the release scripts.
+- A Forgejo API publisher derives the destination from origin, binds the release to committed HEAD, refuses existing releases, and defaults to a draft. All intended platform artifacts must be collected before publication. It is a host-compatible alternative to cargo-dist's hosted installer generation; cargo-dist's artifact plan remains available, but generated hosted installers are disabled.
+- Exact local checks and remaining gates are in `spec/VERIFICATION.md`. Archive/wheel hashes are in `spec/RELEASE-CHECKSUMS.txt` and `dist/SHA256SUMS`; that separate manifest avoids a self-referential archive hash. No release, crate or PyPI package has been published.
 
 The normative supplied spec is retained as the original design. The maintained-library substitutions above are intentional implementation changes authorized by the request to complete the blocked release work.

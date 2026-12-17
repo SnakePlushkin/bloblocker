@@ -4,6 +4,20 @@
 
 Encrypted portable storage and task checkpoints for MCP agents. Rust CLI and local daemon, five MCP tools, S3-compatible or local storage, and a Python SDK. Apache-2.0.
 
+## Install
+
+Prebuilt candidates contain the CLI, sample app and demo instructions. Download the archive for your OS/CPU and its `.sha256` sidecar from the repository release once published, then run:
+
+```sh
+scripts/install.sh dist/blob-x86_64-unknown-linux-gnu.tar.gz
+export PATH="$HOME/.local/bin:$PATH"
+blob init
+blob connect claude-code
+blob connect codex
+```
+
+From an extracted archive, use its bundled `scripts/install.sh` and pass the downloaded archive path. Linux archives target glibc 2.28 or newer. The [release verification record](spec/VERIFICATION.md) in the source repository lists built and tested platforms; macOS native validation and publication are still pending.
+
 ## Run from source
 
 ```sh
@@ -30,7 +44,7 @@ Ask one agent to save findings and checkpoint a task. Ask another to resume that
 
 ## Storage and tokens
 
-`BLOB_HOME` overrides `~/.blob`. `blob init --backend s3 --bucket BUCKET --prefix locker --endpoint URL --region REGION` selects S3, R2 or MinIO. Credentials use the standard AWS environment/provider chain and never go into the backend. `blob doctor --backend-probe` verifies conditional writes. Recover into a fresh home with `blob init --recover --backend ...` and the same backend location.
+`BLOB_HOME` overrides `~/.blob`. `blob init --backend s3 --bucket BUCKET --prefix locker --endpoint URL --region REGION` selects S3, R2 or MinIO. Credentials use AWS environment, shared-profile, credential-process and role providers and never go into the backend. Direct SSO support is not compiled in; an external credential process can supply temporary credentials. `blob doctor --backend-probe` verifies conditional writes. Recover into a fresh home with `blob init --recover --backend ...` and the same backend location.
 
 `blob connect` creates a per-client `**:rw` token. Narrow it with `--scope 'projects/**:rw' --scope 'checkpoints:rw'`, or `--scope-preset safe`. Delete requires `d`. `blob token revoke NAME` closes sessions on the next revocation check (at most 250 ms); every request checks token validity. Backups are made before changing client configs.
 
@@ -73,12 +87,12 @@ The local machine and OS account are trusted. Local tokens and metadata caches n
 
 ## Prebuilt local release
 
-This checkout includes an optimized Linux x86_64 archive under `dist/` when built locally. Install it with:
+Locally built artifacts live under ignored `dist/`. Install a matching archive with:
 
 ```sh
 scripts/install.sh dist/blob-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-The installer checks the SHA-256 sidecar before copying the binary. GitHub release workflows build Linux and macOS CLI archives and Python wheels without publishing them. The Windows wheel contains the named-pipe IPC client; a native Windows daemon is still deferred.
+The installer checks the SHA-256 sidecar before running or copying the binary. `scripts/install-release.sh VERSION` downloads a versioned archive from the existing Forgejo host after publication. Private downloads need a release read token. Forgejo native build and draft publication instructions are in [release acceptance](spec/ACCEPTANCE.md); GitHub workflows also cover Linux, macOS and Windows wheel builds. The Windows SDK contains the named-pipe IPC client; a native Windows daemon is still deferred.
 
 `cargo deny check` and `cargo audit` pass after replacing the unmaintained dependency chains. See `DECISIONS.md` for the migration and verification evidence.

@@ -1,0 +1,60 @@
+name: Build a native release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Registered native runner label
+        default: ubuntu-latest
+        required: true
+      target:
+        description: Native Rust target triple for this runner
+        default: x86_64-unknown-linux-gnu
+        required: true
+jobs:
+  release:
+    runs-on: ${{ inputs.runner }}
+    env:
+      RELEASE_TARGET: ${{ inputs.target }}
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: https://github.com/actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: https://github.com/taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo deny check && cargo audit
+      - if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install ziglang==0.17.1 cargo-zigbuild==0.25.0
+          rustup target add "$RELEASE_TARGET"
+          cargo zigbuild --release -p blob-cli --locked --target "$RELEASE_TARGET.2.28"
+          mkdir -p target/release
+          cp "target/$RELEASE_TARGET/release/blob" target/release/blob
+      - if: runner.os != 'Linux'
+        run: cargo build --release -p blob-cli --locked
+      - run: python3 demo/e2e.py
+        env:
+          BLOB_BINARY: target/release/blob
+      - run: bash scripts/package.sh "$RELEASE_TARGET"
+      - run: scripts/install.sh "dist/blob-$RELEASE_TARGET.tar.gz" "$RUNNER_TEMP/blob-install"
+      - run: python3 scripts/test-release.py
+      - run: python3 -m pip install maturin==1.16.0 pytest
+      - if: runner.os == 'Linux'
+        run: maturin build --release --locked --zig --compatibility manylinux_2_28 --out dist
+      - if: runner.os != 'Linux'
+        run: maturin build --release --locked --target universal2-apple-darwin --out dist
+      - run: python3 -m pip install --no-index --find-links dist blob-locker
+      - run: python3 -m pytest -q python/tests
+        env:
+          BLOB_BINARY: target/release/blob
+      - uses: https://code.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: release-${{ inputs.target }}
+          path: dist/*

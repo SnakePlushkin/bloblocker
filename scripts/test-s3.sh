@@ -23,7 +23,7 @@ fi
 export AWS_ACCESS_KEY_ID=blobtest AWS_SECRET_ACCESS_KEY=blobtest-secret-key AWS_DEFAULT_REGION=us-east-1
 export AWS_ENDPOINT_URL="http://127.0.0.1:$port" BLOB_TEST_S3_BUCKET=blob-mvp-test
 ready=false
-for attempt in $(seq 1 40); do
+for _attempt in $(seq 1 40); do
   if aws --endpoint-url "$AWS_ENDPOINT_URL" s3api create-bucket --bucket "$BLOB_TEST_S3_BUCKET" >/dev/null 2>&1; then ready=true; break; fi
   sleep 1
 done

@@ -1,0 +1,78 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - uses: https://github.com/actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build -p blob-cli --locked
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring
+          sh scripts/test-keyring.sh
+      - run: python3 demo/e2e.py
+        env:
+          BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+      - uses: https://github.com/actions/setup-node@v4
+        with:
+          node-version: '26.12.1'
+      - run: npm install -g @modelcontextprotocol/inspector@2.19.0
+      - run: python3 demo/inspector.py
+      - run: python3 -m pip install . pytest
+      - run: python3 -m pytest python/tests -q
+        env:
+          BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      # Fail on dependency advisories; no maintenance exceptions.
+      - run: cargo deny check
+      - run: cargo audit
+        if: always()
+  s3:
+    strategy:
+      matrix:
+        backend: [rustfs, minio]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/Swatinem/rust-cache@v2
+      - uses: https://github.com/actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install awscli
+      - run: cargo build -p blob-cli --locked
+      - uses: https://github.com/actions/setup-go@v5
+        if: matrix.backend == 'minio'
+        with:
+          go-version: '1.26.8'
+      - name: Test actual MinIO
+        if: matrix.backend == 'minio'
+        run: |
+          GOBIN="$RUNNER_TEMP/minio-bin" go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
+          BLOB_TEST_S3_BINARY="$RUNNER_TEMP/minio-bin/minio" bash scripts/test-s3.sh
+      - name: Test RustFS
+        if: matrix.backend == 'rustfs'
+        run: bash scripts/test-s3.sh

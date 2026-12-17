@@ -29,6 +29,11 @@ jobs:
       - run: python3 demo/e2e.py
         env:
           BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.12.1'
+      - run: npm install -g @modelcontextprotocol/inspector@2.19.0
+      - run: python3 demo/inspector.py
       - run: python3 -m pip install . pytest
       - run: python3 -m pytest python/tests -q
         env:
@@ -46,6 +51,9 @@ jobs:
       - run: cargo audit
         if: always()
   s3:
+    strategy:
+      matrix:
+        backend: [rustfs, minio]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,4 +64,15 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install awscli
       - run: cargo build -p blob-cli --locked
-      - run: bash scripts/test-s3.sh
+      - uses: actions/setup-go@v5
+        if: matrix.backend == 'minio'
+        with:
+          go-version: '1.26.8'
+      - name: Test actual MinIO
+        if: matrix.backend == 'minio'
+        run: |
+          GOBIN="$RUNNER_TEMP/minio-bin" go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
+          BLOB_TEST_S3_BINARY="$RUNNER_TEMP/minio-bin/minio" bash scripts/test-s3.sh
+      - name: Test RustFS
+        if: matrix.backend == 'rustfs'
+        run: bash scripts/test-s3.sh

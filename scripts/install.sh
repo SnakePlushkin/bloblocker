@@ -3,17 +3,27 @@ set -eu
 # Offline installer for an already downloaded release archive; no unverified remote scripts.
 archive=${1:?Usage: install.sh ARCHIVE [PREFIX]}
 prefix=${2:-"$HOME/.local"}
-archive=$(realpath "$archive")
+case "$archive" in /*) ;; *) archive="$PWD/$archive" ;; esac
+name=$(basename "$archive")
+case "$name" in
+  blob-x86_64-unknown-linux-gnu.tar.gz|blob-aarch64-unknown-linux-gnu.tar.gz|blob-x86_64-apple-darwin.tar.gz|blob-aarch64-apple-darwin.tar.gz) ;;
+  *) echo 'Unrecognized release archive name.' >&2; exit 1 ;;
+esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 if [ -f "$archive.sha256" ]; then
-  if command -v sha256sum >/dev/null 2>&1; then (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256");
-  else (cd "$(dirname "$archive")" && shasum -a 256 -c "$(basename "$archive").sha256"); fi
+  expected=$(awk 'NR == 1 { print $1 }' "$archive.sha256")
+  case "$expected" in *[!0-9a-fA-F]*) echo 'Invalid checksum.' >&2; exit 1 ;; esac
+  [ "${#expected}" -eq 64 ] || { echo 'Invalid checksum.' >&2; exit 1; }
+  if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$archive" | awk '{print $1}');
+  else actual=$(shasum -a 256 "$archive" | awk '{print $1}'); fi
+  [ "$actual" = "$expected" ] || { echo 'Checksum mismatch; refusing installation.' >&2; exit 1; }
 else
   echo 'Missing checksum sidecar; refusing installation.' >&2; exit 1
 fi
-tar -xzf "$archive" -C "$work"
+tar -xzOf "$archive" "${name%.tar.gz}/blob" > "$work/blob"
+chmod 755 "$work/blob"
+"$work/blob" --version
 mkdir -p "$prefix/bin"
-install -m 755 "$work"/blob-*/blob "$prefix/bin/blob"
-"$prefix/bin/blob" --version
+install -m 755 "$work/blob" "$prefix/bin/blob"
 printf 'Installed in %s/bin. Add that directory to PATH, then run: blob init\n' "$prefix"

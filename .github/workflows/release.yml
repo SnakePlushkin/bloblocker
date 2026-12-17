@@ -21,8 +21,23 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p blob-cli --locked
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install ziglang==0.17.1 cargo-zigbuild==0.25.0
+          rustup target add '${{ matrix.target }}'
+          cargo zigbuild --release -p blob-cli --locked --target '${{ matrix.target }}.2.28'
+      - if: runner.os != 'Linux'
+        run: cargo build --release -p blob-cli --locked
       - run: bash scripts/package.sh '${{ matrix.target }}'
+      - run: scripts/install.sh 'dist/blob-${{ matrix.target }}.tar.gz' "$RUNNER_TEMP/blob-install"
+      - run: python3 scripts/test-release.py
+      - run: python3 demo/e2e.py
+        env:
+          BLOB_BINARY: ${{ runner.temp }}/blob-install/bin/blob
       - uses: actions/upload-artifact@v4
         with:
           name: blob-${{ matrix.target }}
@@ -49,7 +64,7 @@ jobs:
         with:
           target: ${{ matrix.target }}
           args: --release --locked --out dist
-          manylinux: auto
+          manylinux: "2_28"
       - run: python -m pip install --no-index --find-links dist blob-locker
       - run: python -c "import bloblocker; assert callable(bloblocker.connect)"
       - uses: actions/upload-artifact@v4
