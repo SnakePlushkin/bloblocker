@@ -12,21 +12,35 @@ cleanup() {
   rm -rf "$data"
 }
 trap cleanup EXIT
+docker_network=(-p "127.0.0.1:$port:9000")
+if [[ -z "${BLOB_TEST_S3_BINARY:-}" && -f /.dockerenv && -n "${HOSTNAME:-}" ]] &&
+   docker container inspect "$HOSTNAME" >/dev/null 2>&1; then
+  # A Docker-backed runner is a sibling of the test server, not its host.
+  # Share this job's network namespace so localhost reaches the test server.
+  docker_network=(--network "container:$HOSTNAME")
+  port=9000
+fi
 if [[ -n "${BLOB_TEST_S3_BINARY:-}" ]]; then
   MINIO_ROOT_USER=blobtest MINIO_ROOT_PASSWORD=blobtest-secret-key "$BLOB_TEST_S3_BINARY" server "$data" --address "127.0.0.1:$port" --console-address "127.0.0.1:0" >"$data/server.log" 2>&1 &
   server_pid=$!
 elif [[ "$image" == *minio* ]]; then
-  docker run --rm -d --name "$container" -p "127.0.0.1:$port:9000" -e MINIO_ROOT_USER=blobtest -e MINIO_ROOT_PASSWORD=blobtest-secret-key "$image" server /data >/dev/null
+  docker run --rm -d --name "$container" "${docker_network[@]}" -e MINIO_ROOT_USER=blobtest -e MINIO_ROOT_PASSWORD=blobtest-secret-key "$image" server /data >/dev/null
 else
-  docker run --rm -d --name "$container" -p "127.0.0.1:$port:9000" -e RUSTFS_ACCESS_KEY=blobtest -e RUSTFS_SECRET_KEY=blobtest-secret-key -e RUSTFS_CONSOLE_ENABLE=false "$image" /data >/dev/null
+  docker run --rm -d --name "$container" "${docker_network[@]}" -e RUSTFS_ACCESS_KEY=blobtest -e RUSTFS_SECRET_KEY=blobtest-secret-key -e RUSTFS_CONSOLE_ENABLE=false "$image" /data >/dev/null
 fi
 export AWS_ACCESS_KEY_ID=blobtest AWS_SECRET_ACCESS_KEY=blobtest-secret-key AWS_DEFAULT_REGION=us-east-1
 export AWS_ENDPOINT_URL="http://127.0.0.1:$port" BLOB_TEST_S3_BUCKET=blob-mvp-test
 ready=false
 for _attempt in $(seq 1 40); do
-  if aws --endpoint-url "$AWS_ENDPOINT_URL" s3api create-bucket --bucket "$BLOB_TEST_S3_BUCKET" >/dev/null 2>&1; then ready=true; break; fi
+  if AWS_MAX_ATTEMPTS=1 aws --cli-connect-timeout 1 --cli-read-timeout 2 --endpoint-url "$AWS_ENDPOINT_URL" s3api create-bucket --bucket "$BLOB_TEST_S3_BUCKET" >"$data/ready.log" 2>&1; then ready=true; break; fi
   sleep 1
 done
-if [[ "$ready" != true ]]; then echo 'S3 test server did not become ready.' >&2; exit 1; fi
-cargo test -p blob-backend tests::s3 -- --ignored
+if [[ "$ready" != true ]]; then
+  echo "S3 test server did not become ready at $AWS_ENDPOINT_URL." >&2
+  cat "$data/ready.log" >&2
+  if [[ -n "$server_pid" ]]; then tail -60 "$data/server.log" >&2;
+  else docker logs --tail 60 "$container" >&2 || true; fi
+  exit 1
+fi
+cargo test -p blob-backend --locked tests::s3 -- --ignored
 BLOB_BINARY="${BLOB_BINARY:-$PWD/target/debug/blob}" python3 demo/e2e.py
