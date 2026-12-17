@@ -81,4 +81,4 @@ scripts/install.sh dist/blob-x86_64-unknown-linux-gnu.tar.gz
 
 The installer checks the SHA-256 sidecar before copying the binary. GitHub release workflows build Linux and macOS CLI archives and Python wheels without publishing them. The Windows wheel contains the named-pipe IPC client; a native Windows daemon is still deferred.
 
-`cargo deny check` currently fails on upstream maintenance advisories in the requested SDK/keyring stack. They remain unwaived. `cargo audit` reports no known vulnerabilities and lists the same maintenance warnings. See `DECISIONS.md` for exact IDs and verification results.
+`cargo deny check` and `cargo audit` pass after replacing the unmaintained dependency chains. See `DECISIONS.md` for the migration and verification evidence.

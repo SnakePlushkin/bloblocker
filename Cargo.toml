@@ -27,7 +27,7 @@ blob-mcp = { path = "crates/blob-mcp" }
 x-wing = { version = "=0.1.1", features = ["getrandom", "zeroize"] }
 bip39 = { version = "=3.0.0", features = ["zeroize"] }
 pyo3 = { version = "=0.30.1", features = ["abi3-py39"] }
-rmcp = { version = "=3.15.0", features = ["server", "transport-io", "macros"] }
+rmcp = { version = "=3.15.0", default-features = false, features = ["server", "transport-io", "macros"] }
 chacha20poly1305 = { version = "=0.10.1", features = ["std"] }
 tokio = { version = "=1.54.2", features = ["full"] }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -41,16 +41,17 @@ sha2 = { version = "=0.10.9" }
 zeroize = { version = "=1.9.2", features = ["derive"] }
 subtle = { version = "=2.6.1" }
 argon2 = { version = "=0.5.3" }
-object_store = { version = "=0.14.3", features = ["aws"] }
+aws-sdk-s3 = { version = "=1.166.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-config = { version = "=1.15.0", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
 async-trait = { version = "=0.1.92" }
 bytes = { version = "=1.12.2" }
 ciborium = { version = "=0.2.2" }
-humantime = { version = "=2.4.0" }
+fundu = { version = "=2.1.1", default-features = false, features = ["custom"] }
 data-encoding = { version = "=2.11.1" }
-keyring = { version = "=4.2.0" }
+keyring = { package = "keyring-core", version = "=1.1.0" }
 yaml_serde = { version = "=0.10.7" }
-chrono = { version = "=0.4.46", features = ["serde"] }
+time = { version = "=0.3.55", features = ["formatting", "parsing", "macros"] }
 base64 = { version = "=0.22.1" }
 hex = { version = "=0.4.3" }
 tempfile = { version = "=3.27.0" }

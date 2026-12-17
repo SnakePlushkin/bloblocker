@@ -7,6 +7,28 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+static CREDENTIAL_STORE: std::sync::LazyLock<keyring::Result<()>> =
+    std::sync::LazyLock::new(|| {
+        #[cfg(target_os = "linux")]
+        let store = dbus_secret_service_keyring_store::Store::new()?;
+        #[cfg(target_os = "macos")]
+        let store = apple_native_keyring_store::keychain::Store::new()?;
+        #[cfg(target_os = "windows")]
+        let store = windows_native_keyring_store::Store::new()?;
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            keyring::set_default_store(store);
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        Err(keyring::Error::NoDefaultStore)
+    });
+fn credential_entry(locker_id: &str) -> keyring::Result<keyring::Entry> {
+    if CREDENTIAL_STORE.is_err() {
+        return Err(keyring::Error::NoDefaultStore);
+    }
+    keyring::Entry::new("blob.locker", locker_id)
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Config {
     pub locker_id: String,
@@ -142,7 +164,7 @@ pub fn save_master(cfg: &mut Config, master: &[u8; 32], insecure: bool) -> Resul
         cfg.secret_mode = "insecure".into();
         return Ok(());
     }
-    if let Ok(entry) = keyring::Entry::new("blob.locker", &cfg.locker_id) {
+    if let Ok(entry) = credential_entry(&cfg.locker_id) {
         let encoded = zeroize::Zeroizing::new(B64.encode(master));
         if entry.set_password(&encoded).is_ok() {
             cfg.secret_mode = "keyring".into();
@@ -168,7 +190,7 @@ pub fn load_master(cfg: &Config) -> Result<Secret> {
         return Ok(s);
     }
     if cfg.secret_mode == "keyring" {
-        let entry = keyring::Entry::new("blob.locker", &cfg.locker_id)
+        let entry = credential_entry(&cfg.locker_id)
             .map_err(|_| Error::new("forbidden", "Keyring unavailable"))?;
         let p = zeroize::Zeroizing::new(
             entry

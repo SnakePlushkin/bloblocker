@@ -1,8 +1,6 @@
 //! Dumb byte storage with compare-and-swap. Backend keys never contain plaintext names.
 use async_trait::async_trait;
 use bytes::Bytes;
-use futures_util::TryStreamExt;
-use object_store::{ObjectStore, ObjectStoreExt};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -378,142 +376,8 @@ impl Backend for Local {
         }
     }
 }
-pub struct S3 {
-    store: object_store::aws::AmazonS3,
-    prefix: String,
-    bucket: String,
-}
-impl S3 {
-    pub fn new(
-        bucket: &str,
-        prefix: &str,
-        endpoint: Option<&str>,
-        region: Option<&str>,
-    ) -> Result<Self> {
-        if !prefix.is_empty() {
-            validate(prefix.trim_matches('/'))?;
-        }
-        let mut b = object_store::aws::AmazonS3Builder::from_env()
-            .with_bucket_name(bucket)
-            .with_region(region.unwrap_or("us-east-1"));
-        if let Some(e) = endpoint {
-            b = b.with_endpoint(e).with_allow_http(e.starts_with("http://"));
-        }
-        Ok(Self {
-            store: b.build().map_err(s3err)?,
-            prefix: prefix.trim_matches('/').into(),
-            bucket: bucket.into(),
-        })
-    }
-    fn path(&self, key: &str) -> Result<object_store::path::Path> {
-        validate(key)?;
-        Ok(object_store::path::Path::from(if self.prefix.is_empty() {
-            key.to_owned()
-        } else {
-            format!("{}/{key}", self.prefix)
-        }))
-    }
-}
-fn s3err(e: object_store::Error) -> Error {
-    match e {
-        object_store::Error::NotFound { .. } => Error::NotFound,
-        object_store::Error::AlreadyExists { .. } | object_store::Error::Precondition { .. } => {
-            Error::PreconditionFailed
-        }
-        object_store::Error::PermissionDenied { .. }
-        | object_store::Error::Unauthenticated { .. } => Error::Permission,
-        _ => Error::Unavailable,
-    }
-}
-#[async_trait]
-impl Backend for S3 {
-    async fn get(&self, key: &str) -> Result<Option<(Bytes, ETag)>> {
-        match self.store.get(&self.path(key)?).await {
-            Ok(r) => {
-                let tag = r.meta.e_tag.clone().ok_or(Error::Other)?;
-                Ok(Some((r.bytes().await.map_err(s3err)?, tag)))
-            }
-            Err(object_store::Error::NotFound { .. }) => Ok(None),
-            Err(e) => Err(s3err(e)),
-        }
-    }
-    async fn size(&self, key: &str) -> Result<u64> {
-        Ok(self.store.head(&self.path(key)?).await.map_err(s3err)?.size)
-    }
-    async fn get_range(&self, key: &str, r: Range<u64>) -> Result<Bytes> {
-        self.store
-            .get_range(&self.path(key)?, r)
-            .await
-            .map_err(s3err)
-    }
-    async fn put(&self, key: &str, b: Bytes, mode: PutMode) -> Result<ETag> {
-        let mode = match mode {
-            PutMode::Overwrite => object_store::PutMode::Overwrite,
-            PutMode::IfAbsent => object_store::PutMode::Create,
-            PutMode::IfMatch(t) => object_store::PutMode::Update(object_store::UpdateVersion {
-                e_tag: Some(t),
-                version: None,
-            }),
-        };
-        self.store
-            .put_opts(
-                &self.path(key)?,
-                b.into(),
-                object_store::PutOptions {
-                    mode,
-                    ..Default::default()
-                },
-            )
-            .await
-            .map_err(s3err)?
-            .e_tag
-            .ok_or(Error::Other)
-    }
-    async fn delete(&self, key: &str) -> Result<()> {
-        self.store.delete(&self.path(key)?).await.map_err(s3err)
-    }
-    async fn list(&self, p: &str, c: Option<String>) -> Result<ListPage> {
-        let prefix = if self.prefix.is_empty() {
-            p.to_owned()
-        } else {
-            format!("{}/{p}", self.prefix)
-        };
-        let path = object_store::path::Path::from(prefix);
-        let objects = self
-            .store
-            .list(Some(&path))
-            .try_collect::<Vec<_>>()
-            .await
-            .map_err(s3err)?;
-        let strip = if self.prefix.is_empty() {
-            String::new()
-        } else {
-            format!("{}/", self.prefix)
-        };
-        let mut entries = Vec::new();
-        for m in objects {
-            entries.push(ListEntry {
-                key: m
-                    .location
-                    .as_ref()
-                    .strip_prefix(&strip)
-                    .ok_or(Error::Other)?
-                    .into(),
-                size: m.size,
-                etag: m.e_tag.ok_or(Error::Other)?,
-                modified: m.last_modified.timestamp().max(0) as u64,
-            });
-        }
-        Ok(page(entries, p, c))
-    }
-    fn describe(&self) -> BackendInfo {
-        BackendInfo {
-            kind: "s3".into(),
-            root: format!("s3://{}/{}", self.bucket, self.prefix),
-            supports_cas: true,
-        }
-    }
-}
+mod s3;
+pub use s3::S3;
 pub async fn all(backend: &dyn Backend, prefix: &str) -> Result<Vec<ListEntry>> {
     let mut cursor = None;
     let mut out = vec![];

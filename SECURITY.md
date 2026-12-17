@@ -6,6 +6,6 @@ The backend observes opaque identifiers, padded sizes, counts and access pattern
 
 No cryptographic audit or production-hardening certification is claimed. The canonical format, algorithm revisions and public test fixtures are in `spec/FORMAT.md` and `spec/vectors`. Deliberately insecure examples under `demo/sample-app` are review fixtures, not server software.
 
-Do not place secrets or exploit details in public issues. Until the project owner supplies a private disclosure contact, report privately to the repository owner through the repository host. A public release is gated on publishing that contact.
+Report vulnerabilities privately to **security@thirdkey.ai**. Include the affected version, reproduction steps and impact. Do not place secrets or exploit details in public issues.
 
-Dependency maintenance advisories remain visible in CI. See `DECISIONS.md`; no advisory has been waived by this implementation.
+Dependency checks fail CI on advisories. The release follow-up removed the initial unmaintained dependency chains; no advisory has been waived. See `DECISIONS.md`.

@@ -3,7 +3,6 @@ use blob_backend::{Backend, ETag, PutMode};
 use blob_crypto::{self as c, Account, OsEntropy, Secret};
 use blob_format::{self as f, Entry, Head, Index, Location, Meta, Namespace, NamespaceConfig};
 use blob_ipc::{Error, Result};
-use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,6 +10,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
+use time::{Duration, OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 pub fn backend_error(e: blob_backend::Error) -> Error {
     match e {
         blob_backend::Error::NotFound => Error::new("not_found", "Object not found"),
@@ -31,7 +31,7 @@ fn crypto_error(_: c::Error) -> Error {
     Error::internal()
 }
 pub fn now() -> String {
-    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    timestamp(OffsetDateTime::now_utc())
 }
 pub fn namespace_valid(ns: &str) -> Result<()> {
     let seg: Vec<_> = ns.split('/').collect();
@@ -66,27 +66,109 @@ pub fn name_valid(name: &str) -> Result<()> {
         Ok(())
     }
 }
+fn timestamp(value: OffsetDateTime) -> String {
+    value
+        .to_offset(UtcOffset::UTC)
+        .format(time::macros::format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+        ))
+        .expect("fixed timestamp format")
+}
+fn ttl_duration(value: &str) -> Result<Duration> {
+    use fundu::{CustomDurationParser, CustomTimeUnit, TimeUnit::*};
+    if !value.chars().any(|c| c.is_alphabetic()) || value.trim_start().starts_with(['-', '+']) {
+        return Err(Error::invalid(
+            "TTL requires a nonnegative duration with units",
+        ));
+    }
+    let parser = CustomDurationParser::builder()
+        .time_units(&[
+            CustomTimeUnit::new(NanoSecond, &["nanos", "nsec", "ns"], None),
+            CustomTimeUnit::new(MicroSecond, &["usec", "us", "µs"], None),
+            CustomTimeUnit::new(MilliSecond, &["millis", "msec", "ms"], None),
+            CustomTimeUnit::new(Second, &["seconds", "second", "secs", "sec", "s"], None),
+            CustomTimeUnit::new(Minute, &["minutes", "minute", "min", "mins", "m"], None),
+            CustomTimeUnit::new(Hour, &["hours", "hour", "hr", "hrs", "h"], None),
+            CustomTimeUnit::new(Day, &["days", "day", "d"], None),
+            CustomTimeUnit::new(Week, &["weeks", "week", "wk", "wks", "w"], None),
+            CustomTimeUnit::new(
+                Second,
+                &["months", "month", "M"],
+                Some(fundu::Multiplier(2_630_016, 0)),
+            ),
+            CustomTimeUnit::new(Year, &["years", "year", "yr", "yrs", "y"], None),
+        ])
+        .disable_exponent()
+        .disable_infinity()
+        .allow_time_unit_delimiter()
+        .parse_multiple(None)
+        .build();
+    let value: std::time::Duration = parser
+        .parse(value)
+        .map_err(|_| Error::invalid("TTL must be a duration or RFC 3339 timestamp"))?
+        .try_into()
+        .map_err(|_| Error::invalid("TTL too large"))?;
+    Duration::try_from(value).map_err(|_| Error::invalid("TTL too large"))
+}
 pub fn expires(ttl: Option<&str>) -> Result<Option<String>> {
-    ttl.map(|t| {
-        if let Ok(d) = DateTime::parse_from_rfc3339(t) {
-            return Ok(d
-                .with_timezone(&Utc)
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    ttl.map(|value| {
+        if let Ok(date) = OffsetDateTime::parse(value, &Rfc3339) {
+            return Ok(timestamp(date));
         }
-        let d = humantime::parse_duration(t)
-            .map_err(|_| Error::invalid("TTL must be a duration or RFC 3339 timestamp"))?;
-        let d = chrono::Duration::from_std(d).map_err(|_| Error::invalid("TTL too large"))?;
-        Utc::now()
-            .checked_add_signed(d)
-            .map(|v| v.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        OffsetDateTime::now_utc()
+            .checked_add(ttl_duration(value)?)
+            .map(timestamp)
             .ok_or_else(|| Error::invalid("TTL too large"))
     })
     .transpose()
 }
 pub fn expired(meta: &Meta) -> bool {
-    meta.expires_at
-        .as_ref()
-        .is_some_and(|s| DateTime::parse_from_rfc3339(s).map_or(true, |t| t <= Utc::now()))
+    meta.expires_at.as_ref().is_some_and(|value| {
+        OffsetDateTime::parse(value, &Rfc3339)
+            .map_or(true, |date| date <= OffsetDateTime::now_utc())
+    })
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+    #[test]
+    fn ttl_units_and_utc_serialization_are_compatible() {
+        for (text, seconds) in [
+            ("7d", 604800),
+            ("90 days", 7776000),
+            ("1h 12min 5s", 4325),
+            ("1month", 2630016),
+            ("1y", 31557600),
+            ("2wk", 1209600),
+            ("0s", 0),
+        ] {
+            assert_eq!(
+                ttl_duration(text).unwrap().whole_seconds(),
+                seconds,
+                "{text}"
+            );
+        }
+        assert_eq!(ttl_duration("1.5s").unwrap().whole_milliseconds(), 1500);
+        assert_eq!(ttl_duration("1ms").unwrap().whole_nanoseconds(), 1_000_000);
+        assert_eq!(
+            expires(Some("2026-12-16T12:34:56.789123-08:00"))
+                .unwrap()
+                .unwrap(),
+            "2026-12-16T20:34:56.789Z"
+        );
+        for invalid in [
+            "",
+            "7",
+            "-1d",
+            "inf",
+            "1e99d",
+            "99999999999999999999y",
+            "tomorrow",
+        ] {
+            assert!(expires(Some(invalid)).is_err(), "{invalid}");
+        }
+    }
 }
 #[derive(Default, Clone, Deserialize, Serialize)]
 pub struct PutOptions {
@@ -894,8 +976,8 @@ impl Engine {
                     continue;
                 };
                 let old_tombstone = fresh.current.meta.deleted
-                    && DateTime::parse_from_rfc3339(&fresh.current.meta.created_at)
-                        .is_ok_and(|t| Utc::now().signed_duration_since(t).num_days() >= 30);
+                    && OffsetDateTime::parse(&fresh.current.meta.created_at, &Rfc3339)
+                        .is_ok_and(|t| (OffsetDateTime::now_utc() - t).whole_days() >= 30);
                 let retained = if old_tombstone {
                     1
                 } else {
@@ -926,7 +1008,8 @@ impl Engine {
                     let referenced = fresh.versions.iter().any(|v| v.file == file.key);
                     if file.key != fresh.current.file
                         && (!referenced || old_tombstone)
-                        && Utc::now().timestamp().max(0) as u64 > file.modified.saturating_add(3600)
+                        && OffsetDateTime::now_utc().unix_timestamp().max(0) as u64
+                            > file.modified.saturating_add(3600)
                     {
                         self.backend
                             .delete(&file.key)
@@ -943,7 +1026,9 @@ impl Engine {
                 .await
                 .map_err(backend_error)?
             {
-                if Utc::now().timestamp().max(0) as u64 <= file.modified.saturating_add(3600) {
+                if OffsetDateTime::now_utc().unix_timestamp().max(0) as u64
+                    <= file.modified.saturating_add(3600)
+                {
                     continue;
                 }
                 let rest = file

@@ -84,9 +84,9 @@ The current implementation is a working pre-release MVP, **not completion of eve
 
 ### Remaining release gates
 
-- Unwaived dependency maintenance advisories keep cargo-deny/CI red; see below.
-- Run the macOS/Linux CI matrix, cross-platform archive/wheel jobs, and tests against actual MinIO, AWS and R2 targets as applicable. Native desktop keyring behavior, MCP Inspector, and real Claude/Codex registration handshakes need their platform trials; temporary configuration snapshots and the protocol clients have been tested.
-- Select and configure a release host, publish prebuilt installers/packages and the private security disclosure contact. This checkout's remote is a private Forgejo/Gitea-style host, not a GitHub release destination.
+- Dependency maintenance advisories were removed in the release follow-up below; cargo-deny and cargo-audit now pass.
+- Run the macOS/Linux CI matrix, cross-platform archive/wheel jobs, and tests against actual MinIO, AWS and R2 targets as applicable. Native Linux keyring behavior and MCP Inspector now pass. Native macOS keyring behavior and real Claude/Codex registration handshakes still need their platform trials; temporary configuration snapshots and the protocol clients have been tested.
+- Publish prebuilt installers/packages on the existing repository host. The owner supplied security@thirdkey.ai as the private disclosure contact. This checkout's remote is a private Forgejo/Gitea-style host, not a GitHub release destination.
 - Have two new users complete the README demo on clean Linux and macOS machines in under five minutes and record real timings. The scripted test is not a substitute for those observations.
 
 ### Explicit implementation choices
@@ -101,7 +101,7 @@ The current implementation is a working pre-release MVP, **not completion of eve
 - The doctor command verifies format, key availability, backend access and optional CAS support. It reports local UTC but does not claim to measure remote clock skew.
 - Local artifacts target the build host's glibc (the Python wheel is manylinux_2_39); broader baseline compatibility needs the release jobs. No hosted service, semantic search, external model calls, key rotation or other deferred feature was added.
 
-## Dependency advisory assessment — 2026-12-16
+## Initial dependency advisory assessment — 2026-12-16 (superseded)
 
 Cargo audit reports **zero known vulnerabilities** and five maintenance warnings. Cargo deny passes license, source and ban checks, but fails its unmaintained-advisory gate. These are informational maintenance advisories with no patched versions, not discovered exploitable vulnerabilities. No waiver or risk acceptance was entered.
 
@@ -120,3 +120,17 @@ Client config references checked: [Codex MCP](https://developers.openai.com/code
 Assessment inventory: `Cargo.lock` SHA-256 `cc7c4550c320a5282ea8c748f33db6c382cf8a56f69a21ad2e0dd4ab72c68d5a`. At assessment this was the newly authored, uncommitted MVP checkout; no deployed artifact was assessed.
 
 The implementation was subsequently committed as `a94602c`. The optimized archive was installed and passed the complete local and S3 acceptance flows, including raw and base64/hex-decoded canary scans with trace logging requested. The optimized Python wheel passed both SDK tests against that installed binary. [VERIFICATION.md](spec/VERIFICATION.md) records the checks and artifact hashes.
+
+## Release follow-up — maintained dependencies
+
+After the owner requested the remaining work, all five unmaintained packages were removed from Cargo.lock without exceptions or advisory waivers. `cargo deny check` now passes advisories, licenses, bans and sources; `cargo audit` reports no advisories across 380 resolved packages.
+
+- S3 now uses official `aws-sdk-s3` 1.166.0 and `aws-config` 1.15.0 instead of object_store. Conditional writes, ETags, ranged reads and AWS credential providers remain; listing uses native continuation tokens rather than loading the full listing for each page.
+- Timestamp handling uses `time` 0.3.55. TTL parsing uses `fundu` 2.1.1 with the prior duration aliases and month/year multipliers. A regression test checks duration values, overflow rejection and UTC millisecond serialization.
+- rmcp default features are disabled; the actual server/stdio/macros features remain, removing its unused chrono support.
+- Key storage uses `keyring-core` 1.1.0 with explicit platform stores: dbus-secret-service-keyring-store 1.1.0 on Linux, Apple Keychain 1.0.3 on macOS, and Windows native store 1.1.0. Linux D-Bus communications remain encrypted. Existing service/username identifiers are unchanged.
+- Native Linux Secret Service was verified in a private D-Bus session and disposable GNOME keyring: no plaintext key file, daemon restart and successful decryption. The desktop keyring was not altered.
+- All 21 Rust tests, fmt and Clippy pass, along with the local acceptance flow and RustFS conformance (68.24 seconds) plus S3 acceptance flow. Official MCP Inspector 2.19.0 with Node 26.12.1 discovers all five tools and completes put/get.
+- SECURITY.md now publishes the owner-selected security@thirdkey.ai contact.
+
+The normative supplied spec is retained as the original design. The maintained-library substitutions above are intentional implementation changes authorized by the request to complete the blocked release work.

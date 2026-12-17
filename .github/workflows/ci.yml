@@ -21,6 +21,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build -p blob-cli --locked
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring
+          sh scripts/test-keyring.sh
       - run: python3 demo/e2e.py
         env:
           BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
@@ -36,7 +41,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny,cargo-audit
-      # Maintenance advisories are intentionally NOT suppressed. See DECISIONS.md.
+      # Fail on dependency advisories; no maintenance exceptions.
       - run: cargo deny check
       - run: cargo audit
         if: always()
