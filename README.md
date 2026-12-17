@@ -48,6 +48,8 @@ Ask one agent to save findings and checkpoint a task. Ask another to resume that
 
 `blob connect` creates a per-client `**:rw` token. Narrow it with `--scope 'projects/**:rw' --scope 'checkpoints:rw'`, or `--scope-preset safe`. Delete requires `d`. `blob token revoke NAME` closes sessions on the next revocation check (at most 250 ms); every request checks token validity. Backups are made before changing client configs.
 
+If an older build generated `invalid type: map, expected a string` for `mcp_servers.blob.env.BLOB_HOME`, install the corrected binary and repeat `blob connect codex` with the same scope options. It replaces the malformed entry and backs up the existing config. The locker does not need to be initialized again.
+
 `blob ns config temporary --default-ttl 7d`; `blob ns config projects/a --max-versions 100 --append-only true`. `blob gc` runs expiry and orphan cleanup; it also runs every ten minutes. Expired objects are hidden immediately. `approx_tokens` is an estimate: UTF-8 byte length divided by four, rounded up.
 
 ## Python

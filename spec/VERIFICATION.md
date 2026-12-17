@@ -1,6 +1,6 @@
 # MVP verification — 2026-12-16
 
-Runtime checkpoint: `c62e3d0`, on `mvp-release`. Release tooling and this report are committed after that checkpoint. Rust 1.100.1 on Linux x86_64. These are executed checks, not a claim that all M0–M8 release gates are complete.
+Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP environment correction below are on `main`. Rust 1.100.1 on Linux x86_64. These are executed checks, not a claim that all M0–M8 release gates are complete.
 
 | Check | Result |
 |---|---|
@@ -64,3 +64,11 @@ Cross-build tools: cargo-zigbuild 0.25.0, Zig 0.17.1, maturin 1.16.0. Build many
 - Publish the reviewed candidate on the existing private Forgejo host using an authenticated session/API token; no release, crates.io package or PyPI package is published yet. The candidate scripts do not confer registry ownership or host authentication.
 - Conduct and record the two independent Linux/macOS five-minute human trials with real agent clients. No timings or live cross-model results have been invented.
 - Live AWS/R2 trials need a suitable disposable bucket and credentials; local MinIO/RustFS results establish S3-compatible behavior only.
+
+## MCP environment regression follow-up
+
+The original vendor CLI check used transient overrides and did not prove the generated `BLOB_HOME` value had the required string type. A real launch revealed a platform-tagged map instead. The regression check reproduced that failure with the old binary. The correction serializes a validated UTF-8 string and preserves the existing locker and token.
+
+The user's malformed field was repaired after making a private backup; all other config values were checked unchanged. The installed Codex CLI then loaded the actual file successfully without overrides, and the registered server initialized against the running locker and listed all five tools without reading or modifying stored content. This is configuration/protocol validation, not a completed live cross-model trial.
+
+The corrected portable x86_64 binary passes the complete end-to-end flow, including repair of an existing malformed entry, exact string environment values in TOML/JSON/printed registration, preserved settings/backups and repeat-registration idempotence. Both installed vendor CLIs pass the strengthened registration harness; their real config files remain byte-for-byte unchanged. Formatting and CLI Clippy checks pass. Both Linux architectures were rebuilt with the glibc 2.28 baseline and their archive hashes refreshed; native ARM64 execution is still pending.

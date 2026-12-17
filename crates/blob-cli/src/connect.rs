@@ -25,6 +25,14 @@ pub async fn connect(
             "Unknown client; use claude-code, codex, cursor, claude-desktop or print",
         ));
     }
+    // MCP environment values must be strings; OsString serializes as a platform-tagged map.
+    let home = std::env::var_os("BLOB_HOME")
+        .map(|p| {
+            p.into_string().map_err(|_| {
+                Error::invalid("BLOB_HOME must be valid UTF-8 for MCP client configuration")
+            })
+        })
+        .transpose()?;
     if let Some(preset) = preset {
         if preset != "safe" {
             return Err(Error::invalid("Unknown scope preset"));
@@ -80,7 +88,7 @@ pub async fn connect(
     };
     let executable = std::env::current_exe().map_err(|_| Error::internal())?;
     let mut env = json!({"BLOB_TOKEN":token});
-    if let Some(p) = std::env::var_os("BLOB_HOME") {
+    if let Some(p) = &home {
         env["BLOB_HOME"] = json!(p);
     }
     let server = json!({"command":executable,"args":["mcp"],"env":env});
@@ -92,7 +100,10 @@ pub async fn connect(
         .home_dir()
         .to_owned();
     if client == "claude-code" && config_file.is_none() {
-        let config = user_home.join(".claude.json");
+        let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| user_home.clone())
+            .join(".claude.json");
         let existing = std::fs::read(&config)
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -119,9 +130,8 @@ pub async fn connect(
         let mut cmd = std::process::Command::new("claude");
         cmd.args(["mcp", "add", "--scope", "user", "blob", "-e"])
             .arg(format!("BLOB_TOKEN={token}"));
-        if let Some(p) = std::env::var_os("BLOB_HOME") {
-            cmd.arg("-e")
-                .arg(format!("BLOB_HOME={}", PathBuf::from(p).display()));
+        if let Some(p) = &home {
+            cmd.arg("-e").arg(format!("BLOB_HOME={p}"));
         }
         cmd.arg("--").arg(&executable).arg("mcp");
         match cmd.output() {

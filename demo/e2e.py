@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real CLI + daemon + stdio MCP acceptance checks; no cloud models needed."""
-import base64,json,os,pathlib,re,subprocess,sys,tempfile,time,select
+import base64,json,os,pathlib,re,subprocess,sys,tempfile,time,select,tomllib
 BINARY=str(pathlib.Path(os.environ.get('BLOB_BINARY','target/debug/blob')).resolve())
 def assert_no_plaintext(data,needles,label):
  views=[data]
@@ -99,12 +99,18 @@ def main():
    cli('put','projects/cli/note.md',input='one');cli('put','projects/cli/note.md',input='two');cli('restore','projects/cli/note.md','--version','1');assert cli('get','projects/cli/note.md')['content']=='one';cli('rm','projects/cli/note.md');cli('get','projects/cli/note.md',code=5);cli('restore','projects/cli/note.md','--version','2')
    assert len(cli('log','projects/cli/note.md')['versions'])==5
    cli('ns','config','projects/cli','--append-only','true');cli('rm','projects/cli/note.md',code=4)
-   config=root/'config.toml';config.write_text('model = "unchanged-model"\n')
-   registered=cli('connect','codex','--config-file',str(config));assert registered['configured'] and registered['changed'];assert pathlib.Path(registered['backup']).read_text()=='model = "unchanged-model"\n'
+   old_config='model = "unchanged-model"\n[mcp_servers.blob.env.BLOB_HOME]\nUnix = '+json.dumps(list(os.fsencode(home)))+'\n'
+   config=root/'config.toml';config.write_text(old_config)
+   registered=cli('connect','codex','--config-file',str(config));assert registered['configured'] and registered['changed'];assert pathlib.Path(registered['backup']).read_text()==old_config
+   generated=tomllib.loads(config.read_text())['mcp_servers']['blob']
+   assert generated['env']['BLOB_HOME']==str(home)
+   assert all(isinstance(v,str) for v in generated['env'].values())
    assert not cli('connect','codex','--config-file',str(config))['changed']
    assert 'unchanged-model' in config.read_text() and '[mcp_servers.blob]' in config.read_text()
    cursor=root/'cursor.json';cursor.write_text('{"other": 17, "mcpServers": {"existing": {"command": "keep"}}}')
    registered=cli('connect','cursor','--config-file',str(cursor));assert registered['configured'];assert json.loads(cursor.read_text())['other']==17
+   assert json.loads(cursor.read_text())['mcpServers']['blob']['env']['BLOB_HOME']==str(home)
+   assert cli('connect','print')['mcpServers']['blob']['env']['BLOB_HOME']==str(home)
    cli('doctor','--backend-probe');assert cli('status')['daemon']=='running'
    phrase=root/'phrase';phrase.write_text(init['recovery_phrase']);other={**env,'BLOB_HOME':str(root/'recovered')};homes.append(other)
    recovery_args=backend_args or ['--path',str(home/'store')]

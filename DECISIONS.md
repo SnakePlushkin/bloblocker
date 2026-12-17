@@ -143,4 +143,10 @@ After the owner requested the remaining work, all five unmaintained packages wer
 - A Forgejo API publisher derives the destination from origin, binds the release to committed HEAD, refuses existing releases, and defaults to a draft. All intended platform artifacts must be collected before publication. It is a host-compatible alternative to cargo-dist's hosted installer generation; cargo-dist's artifact plan remains available, but generated hosted installers are disabled.
 - Exact local checks and remaining gates are in `spec/VERIFICATION.md`. Archive/wheel hashes are in `spec/RELEASE-CHECKSUMS.txt` and `dist/SHA256SUMS`; that separate manifest avoids a self-referential archive hash. No release, crate or PyPI package has been published.
 
+## MCP environment configuration follow-up
+
+A real client launch exposed a gap in the original registration check: serializing `OsString` directly wrote `BLOB_HOME` as a platform-tagged map. The client requires string environment values. `blob connect` now converts the path to UTF-8 before any token changes, rejects unrepresentable paths explicitly, and uses the same string for TOML, JSON and CLI registration. Reconnecting replaces an older malformed entry while preserving other settings and saving a backup.
+
+The end-to-end test now starts with the malformed TOML shape and checks its repair, exact string values in TOML/JSON/printed configuration, backups and idempotence. The vendor CLI harness validates the generated environment before applying overrides and checks the parsed value afterward; the previous override-only check could conceal the bug. Claude registration now respects `CLAUDE_CONFIG_DIR` when reading and backing up config, allowing the isolated harness to run when a real user registration exists. It checks repeat-registration idempotence and verifies that real user config files remain byte-for-byte unchanged.
+
 The normative supplied spec is retained as the original design. The maintained-library substitutions above are intentional implementation changes authorized by the request to complete the blocked release work.
