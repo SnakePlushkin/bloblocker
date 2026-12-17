@@ -8,6 +8,6 @@ MCP registration writes `BLOB_HOME` as a string for every client. Re-running `bl
 
 Recovery phrases wrap into aligned, bordered rows that fit the terminal, up to 60 columns wide. Word order and JSON output are preserved.
 
-Native macOS/Windows execution and the two-person five-minute usability trial still require their respective machines and participants. The release candidate must not be described as having passed those gates. See `spec/VERIFICATION.md` for the exact executed checks and supported artifact targets.
+Linux x86_64 has runtime validation. Linux ARM64 and the macOS SDK artifacts are cross-built candidates awaiting native execution; macOS CLI archives are not yet available. Native macOS/ARM64 checks and the two-person five-minute usability trial still require their respective machines and participants. Windows runtime coverage remains optional. See `spec/VERIFICATION.md` for the exact executed checks and supported artifact targets.
 
 Private vulnerability reports: security@thirdkey.ai.

@@ -156,3 +156,9 @@ The normative supplied spec is retained as the original design. The maintained-l
 The initialization display previously put the full phrase on one line between fixed borders. It now reads the output terminal width using `terminal_size`, caps the box at 60 columns, and wraps whole English BIP39 words into padded rows with side borders. Redirected output uses 60 columns. Formatting streams the existing phrase without allocating another phrase string; recovery data and JSON output are unchanged.
 
 Formatter tests check alignment and word order from 12 to 120 columns, including maximum-length words. The CLI acceptance flow also exercises real pseudo-terminals at 24, 40 and 80 columns and redirected output, using disposable lockers and comparing their displayed words with the stored phrase without logging it.
+
+## Remote CI follow-up
+
+The Docker-backed Forgejo runner could not reach RustFS through a port published on the Docker host's loopback interface. The disposable S3 server now shares the current job container's network namespace when that container can be identified; ordinary host execution retains loopback port publication. Startup probes have bounded connection/read timeouts and show the last probe error and disposable server log on failure. Both RustFS and actual MinIO then passed on the remote runner.
+
+The two-engine concurrency test incorrectly assumed every unconditional write must succeed within the engine's retry budget. Section 9.3 explicitly permits Conflict after five retries. The test now retries only that permitted result, with a 30-second deadline per write; other errors still fail immediately. It still requires exactly 200 consecutive versions and additionally requires 100 committed versions from each writer. The eight-client test uses the same bounded helper instead of an unbounded loop. Production write/retry behavior is unchanged.

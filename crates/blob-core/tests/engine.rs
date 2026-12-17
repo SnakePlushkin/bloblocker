@@ -1,6 +1,25 @@
 use blob_backend::{Backend, Memory, PutMode};
 use blob_core::*;
 use std::sync::Arc;
+
+async fn put_with_conflict_retry(e: &Engine, ns: &str, name: &str, content: &[u8], writer: &str) {
+    // Section 9.3 permits Conflict after the engine exhausts five retries.
+    // The concurrency workload must retry that result, but never wait forever.
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            match e
+                .put(ns, name, content, PutOptions::default(), writer)
+                .await
+            {
+                Ok(_) => return,
+                Err(error) if error.code == "conflict" => tokio::task::yield_now().await,
+                Err(error) => panic!("{error}"),
+            }
+        }
+    })
+    .await
+    .expect("concurrent write did not complete within 30 seconds");
+}
 #[tokio::test]
 async fn lifecycle_recovery_rollback() {
     let b: Arc<dyn Backend> = Arc::new(Memory::default());
@@ -158,15 +177,14 @@ async fn two_engines_200_versions() {
     for (e, who) in [(a.clone(), "a"), (b, "b")] {
         handles.push(tokio::spawn(async move {
             for i in 0..100 {
-                e.put(
+                put_with_conflict_retry(
+                    &e,
                     "projects/shared",
                     "counter",
                     i.to_string().as_bytes(),
-                    PutOptions::default(),
                     who,
                 )
-                .await
-                .unwrap();
+                .await;
             }
         }));
     }
@@ -182,6 +200,15 @@ async fn two_engines_200_versions() {
         h.versions.iter().map(|e| e.version).collect::<Vec<_>>(),
         (1..=200).rev().collect::<Vec<_>>()
     );
+    for writer in ["a", "b"] {
+        assert_eq!(
+            h.versions
+                .iter()
+                .filter(|entry| entry.meta.written_by == writer)
+                .count(),
+            100
+        );
+    }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_engine_many_clients() {
@@ -205,22 +232,7 @@ async fn one_engine_many_clients() {
         let e = e.clone();
         tasks.push(tokio::spawn(async move {
             for _ in 0..10 {
-                loop {
-                    match e
-                        .put(
-                            "projects/busy",
-                            "same",
-                            b"x",
-                            PutOptions::default(),
-                            "writer",
-                        )
-                        .await
-                    {
-                        Ok(_) => break,
-                        Err(e) if e.code == "conflict" => {}
-                        Err(e) => panic!("{e}"),
-                    }
-                }
+                put_with_conflict_retry(&e, "projects/busy", "same", b"x", "writer").await;
             }
         }));
     }
