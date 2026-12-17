@@ -119,6 +119,10 @@ A fair next user study would assign the same real tasks to both setups, observe
 successful resumption without coaching, count manual interventions and repeated
 work, and interview users after repeated use. That study has not been run here.
 
+The [Google Drive follow-up](drive.md) measures cold encrypted snapshot uploads,
+downloads, and recovery over a real connection using rclone transport for both
+layouts. It is separate from the live S3 workflow tested here.
+
 ## Reproduce
 
 Requires Python 3.11+, the Blob CLI, rclone, a MinIO executable, and AWS CLI.
