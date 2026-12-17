@@ -1,0 +1,24 @@
+name: Identify a native runner
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Registered runner label to inspect
+        default: host
+        required: true
+jobs:
+  platform:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - name: Report native platform and available tools
+        shell: bash
+        run: |
+          uname -s
+          uname -m
+          for tool in rustc cargo python3 security; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              printf '%s: available\n' "$tool"
+            else
+              printf '%s: unavailable\n' "$tool"
+            fi
+          done
