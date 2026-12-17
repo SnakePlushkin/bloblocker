@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real CLI + daemon + stdio MCP acceptance checks; no cloud models needed."""
 import base64,json,os,pathlib,re,subprocess,sys,tempfile,time,select,tomllib
+from terminal import check_recovery_display
 BINARY=str(pathlib.Path(os.environ.get('BLOB_BINARY','target/debug/blob')).resolve())
 def assert_no_plaintext(data,needles,label):
  views=[data]
@@ -41,6 +42,7 @@ class MCP:
   return self.p.stderr.read().encode()
 
 def main():
+ check_recovery_display(BINARY)
  with tempfile.TemporaryDirectory(prefix='blob-e2e-') as temp:
   root=pathlib.Path(temp);home=root/'home';cwd=root/'work';cwd.mkdir();env={**os.environ,'BLOB_HOME':str(home),'BLOB_BINARY':BINARY,'RUST_LOG':'trace'};env.pop('BLOB_TOKEN',None);env.pop('BLOB_MASTER_SECRET',None)
   logs=[]

@@ -150,3 +150,9 @@ A real client launch exposed a gap in the original registration check: serializi
 The end-to-end test now starts with the malformed TOML shape and checks its repair, exact string values in TOML/JSON/printed configuration, backups and idempotence. The vendor CLI harness validates the generated environment before applying overrides and checks the parsed value afterward; the previous override-only check could conceal the bug. Claude registration now respects `CLAUDE_CONFIG_DIR` when reading and backing up config, allowing the isolated harness to run when a real user registration exists. It checks repeat-registration idempotence and verifies that real user config files remain byte-for-byte unchanged.
 
 The normative supplied spec is retained as the original design. The maintained-library substitutions above are intentional implementation changes authorized by the request to complete the blocked release work.
+
+## Recovery display follow-up
+
+The initialization display previously put the full phrase on one line between fixed borders. It now reads the output terminal width using `terminal_size`, caps the box at 60 columns, and wraps whole English BIP39 words into padded rows with side borders. Redirected output uses 60 columns. Formatting streams the existing phrase without allocating another phrase string; recovery data and JSON output are unchanged.
+
+Formatter tests check alignment and word order from 12 to 120 columns, including maximum-length words. The CLI acceptance flow also exercises real pseudo-terminals at 24, 40 and 80 columns and redirected output, using disposable lockers and comparing their displayed words with the stored phrase without logging it.

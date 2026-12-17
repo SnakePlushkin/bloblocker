@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Check recovery display in disposable lockers without logging their phrases."""
+import json
+import os
+import pathlib
+import pty
+import select
+import subprocess
+import tempfile
+import termios
+
+
+def check_recovery_display(binary):
+    with tempfile.TemporaryDirectory(prefix='blob-terminal-') as temp:
+        for columns in [24, 40, 80, None]:
+            env = {**os.environ, 'BLOB_HOME': str(pathlib.Path(temp) / str(columns)),
+                   'BLOB_BINARY': binary}
+            env.pop('BLOB_TOKEN', None)
+            env.pop('BLOB_MASTER_SECRET', None)
+            env.pop('BLOB_PASSPHRASE', None)
+            master = slave = None
+            process = None
+            try:
+                if columns is not None:
+                    master, slave = pty.openpty()
+                    termios.tcsetwinsize(slave, (24, columns))
+                process = subprocess.Popen(
+                    [binary, 'init', '--yes', '--insecure-file-key'], env=env,
+                    stdout=slave if slave is not None else subprocess.PIPE,
+                    stderr=subprocess.PIPE, text=True,
+                )
+                output, _ = process.communicate(timeout=30)
+                assert process.returncode == 0, 'Display initialization failed'
+                if slave is not None:
+                    # Keep the slave open until output is drained; no EOF is needed.
+                    chunks = []
+                    while select.select([master], [], [], 0)[0]:
+                        chunks.append(os.read(master, 65536))
+                    output = b''.join(chunks).decode()
+                lines = output.splitlines()
+                start = next(i for i, line in enumerate(lines) if line.startswith('┌'))
+                end = next(i for i, line in enumerate(lines) if line.startswith('└'))
+                box = lines[start:end + 1]
+                expected_width = min(columns or 60, 60)
+                assert all(len(line) == expected_width for line in box), 'Misaligned recovery box'
+                words = []
+                for row in box[1:-1]:
+                    assert row.startswith('│ ') and row.endswith(' │'), 'Missing side border'
+                    words.extend(row[2:-2].split())
+                assert len(words) == 24, 'Expected exactly 24 whole words'
+                saved = subprocess.run(
+                    [binary, 'phrase', 'show', '--json'], env=env,
+                    input='show my phrase\n', capture_output=True, text=True, timeout=10,
+                )
+                assert saved.returncode == 0, 'Could not verify saved phrase'
+                assert ' '.join(words) == json.loads(saved.stdout)['phrase'], 'Phrase order changed'
+            finally:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
+                for fd in [master, slave]:
+                    if fd is not None:
+                        os.close(fd)
+                subprocess.run([binary, 'daemon', 'stop', '--json'], env=env,
+                               capture_output=True, timeout=10)
+    print('PASS: recovery display at 24/40/80 columns and redirected output; words preserved')
+
+
+if __name__ == '__main__':
+    check_recovery_display(str(pathlib.Path(
+        os.environ.get('BLOB_BINARY', 'target/debug/blob')).resolve()))

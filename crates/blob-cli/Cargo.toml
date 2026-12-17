@@ -23,6 +23,7 @@ base64.workspace = true
 toml.workspace = true
 directories.workspace = true
 rpassword.workspace = true
+terminal_size.workspace = true
 zeroize.workspace = true
 blob-core.workspace = true
 blob-backend.workspace = true

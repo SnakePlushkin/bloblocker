@@ -7,6 +7,7 @@ use std::{
     path::PathBuf,
 };
 mod connect;
+mod recovery;
 #[derive(Parser)]
 #[command(
     name = "blob",
@@ -628,10 +629,7 @@ async fn init(args: Init, json_output: bool) -> Result<Value> {
         ));
     }
     if !json_output && !args.recover {
-        println!(
-            "\n┌─ Your recovery phrase ───────────────────────────────────┐\n{}\n└─────────────────────────────────────────────────────────┘\nWrite this down. It is the only way to recover your data.\n",
-            phrase.as_str()
-        );
+        recovery::show(phrase.as_str()).map_err(|_| Error::internal())?;
     }
     if !args.yes && !args.recover {
         if json_output {

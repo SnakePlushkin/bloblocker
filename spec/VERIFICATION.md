@@ -72,3 +72,15 @@ The original vendor CLI check used transient overrides and did not prove the gen
 The user's malformed field was repaired after making a private backup; all other config values were checked unchanged. The installed Codex CLI then loaded the actual file successfully without overrides, and the registered server initialized against the running locker and listed all five tools without reading or modifying stored content. This is configuration/protocol validation, not a completed live cross-model trial.
 
 The corrected portable x86_64 binary passes the complete end-to-end flow, including repair of an existing malformed entry, exact string environment values in TOML/JSON/printed registration, preserved settings/backups and repeat-registration idempotence. Both installed vendor CLIs pass the strengthened registration harness; their real config files remain byte-for-byte unchanged. Formatting and CLI Clippy checks pass. Both Linux architectures were rebuilt with the glibc 2.28 baseline and their archive hashes refreshed; native ARM64 execution is still pending.
+
+## Recovery display regression follow-up
+
+The old binary failed the new terminal alignment check: it printed all 24 words on one line between fixed-width borders. The corrected formatter passes two unit tests covering aligned borders, maximum-length words and unchanged word order at widths from 12 to 120 columns. CLI formatting and Clippy checks pass. The new terminal-width dependency passes `cargo deny check` and `cargo audit` across 381 packages without exceptions.
+
+Both portable Linux binaries were rebuilt. The x86_64 binary passes real pseudo-terminal checks at 24, 40 and 80 columns, plus redirected output, using disposable lockers. Each displayed phrase matches the corresponding stored phrase; no phrase is logged. The complete end-to-end flow, including JSON initialization and second-device recovery, also passes. Native ARM64 execution remains pending. The same terminal checks now run automatically from `demo/e2e.py` and can be run alone with `BLOB_BINARY=/path/to/blob python3 demo/terminal.py`.
+
+## User-reported live handoff
+
+The owner supplied CLI output from a real Linux Claude Code → Codex run against source revision `6f59fa7`. The `auth-review` history shows version 1 written by `claude-code` with status `in_progress`, followed by version 2 written by `codex` with status `done` and no remaining steps. Both the original findings and final report exist, retain their respective author identities, and are referenced by the completed checkpoint. The owner also retrieved the final report through the CLI.
+
+This provides evidence of one successful live cross-agent handoff. It does not establish two independent users, a clean macOS run, or a measured five-minute setup. The supplied private report and recovery phrase are not included in the repository.
