@@ -1,12 +1,12 @@
-# MVP verification — 2026-12-16
+# MVP verification — updated 2026-12-17
 
 Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP environment correction below are on `main`. Rust 1.100.1 on Linux x86_64. These are executed checks, not a claim that all M0–M8 release gates are complete.
 
 | Check | Result |
 |---|---|
 | Workspace fmt and Clippy, all targets, warnings denied | Pass |
-| Workspace Rust tests | 21 passed; two default-ignored entries exercised separately as described below |
-| Dependency checks | `cargo deny check` passes advisories/licenses/bans/sources; `cargo audit` reports zero advisories across 380 packages; no waivers |
+| Workspace Rust tests | 23 passed; two default-ignored entries exercised separately as described below |
+| Dependency checks | `cargo deny check` passes advisories/licenses/bans/sources; `cargo audit` reports zero advisories across 381 packages; no waivers |
 | Local backend, memory backend and rejecting a backend that ignores CAS | Pass |
 | Cross-process local CAS | Pass, four processes produce exactly 800 increments |
 | Concurrent version writes | Pass, two engines produce 200 consecutive versions; eight callers of one engine produce 80 |
@@ -21,7 +21,7 @@ Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP en
 | Fresh Ubuntu 24.04 container | Archive installation, complete CLI/MCP flow and Python wheel import pass |
 | Linux release ELF dependencies | Both architectures require glibc no newer than 2.28; libc/libm/pthread/dl are the only system libraries required |
 | Release tools | Twelve tests pass: offline/HTTPS installs, checksum failures, existing-install preservation, upload ordering, draft retention, dirty-tree/overwrite refusal and manifest validation |
-| Workflow configuration | Four YAML files parse; remote runner execution still pending |
+| Remote workflows | Forgejo CI run 10 and native Linux release run 9 pass; runner preflight run 11 passes |
 | Initial Windows MSVC SDK cross-check | Pass at initial implementation; no Windows daemon or runtime validation |
 | cargo-dist 0.34.0 plan | Pass, 11 planned artifacts; Forgejo installers/publication use the supplied scripts |
 
@@ -60,8 +60,8 @@ Cross-build tools: cargo-zigbuild 0.25.0, Zig 0.17.1, maturin 1.16.0. Build many
 
 ## Remaining gates
 
-- Run native macOS CLI/Keychain and SDK checks, native ARM64 acceptance, and the registered remote CI jobs. Windows wheel/import coverage remains optional for the MVP.
-- Publish the reviewed candidate on the existing private Forgejo host using an authenticated session/API token; no release, crates.io package or PyPI package is published yet. The candidate scripts do not confer registry ownership or host authentication.
+- Run native macOS CLI/Keychain and SDK checks and native ARM64 acceptance. The available runners were verified as Linux x86_64. Windows wheel/import coverage remains optional for the MVP.
+- Complete acceptance and publish the prepared `v0.1.0-rc.1` draft on the private Forgejo host. No release, crates.io package or PyPI package is publicly published yet.
 - Conduct and record the two independent Linux/macOS five-minute human trials with real agent clients. No timings or live cross-model results have been invented.
 - Live AWS/R2 trials need a suitable disposable bucket and credentials; local MinIO/RustFS results establish S3-compatible behavior only.
 
@@ -84,3 +84,13 @@ Both portable Linux binaries were rebuilt. The x86_64 binary passes real pseudo-
 The owner supplied CLI output from a real Linux Claude Code → Codex run against source revision `6f59fa7`. The `auth-review` history shows version 1 written by `claude-code` with status `in_progress`, followed by version 2 written by `codex` with status `done` and no remaining steps. Both the original findings and final report exist, retain their respective author identities, and are referenced by the completed checkpoint. The owner also retrieved the final report through the CLI.
 
 This provides evidence of one successful live cross-agent handoff. It does not establish two independent users, a clean macOS run, or a measured five-minute setup. The supplied private report and recovery phrase are not included in the repository.
+
+## Remote acceptance and draft candidate — 2026-12-17
+
+[Forgejo CI run 10](https://git.dx.pe/Tarnover/blob/actions/runs/10) passes all four jobs at `548a379`: Rust checks, dependency policy, actual MinIO and RustFS. The Rust job also passes native Linux Secret Service, terminal/CLI/MCP acceptance, official MCP Inspector and both Python SDK tests. The RustFS job needed a network-namespace correction for the container runner. The concurrency workload now respects the specified bounded-retry Conflict result, retains the 200-version assertion and verifies 100 versions per writer; all core tests and 20 repeated two-engine runs passed locally before the remote run.
+
+[Native Linux release run 9](https://git.dx.pe/Tarnover/blob/actions/runs/9) passes at `5ac1b3f`, including optimized CLI acceptance, 12 release-tool tests and both SDK tests. Its Linux archive and wheel were downloaded from the run artifact. The archive checksum matches, its installed CLI runs successfully, and the binary requires glibc no newer than 2.28. The only change between this build and `548a379` is the read-only runner-preflight workflow.
+
+[Runner preflight run 11](https://git.dx.pe/Tarnover/blob/actions/runs/11) confirms the additional host runner is Linux x86_64, with no Rust tools or macOS `security` utility available. No macOS or ARM64 execution is inferred from it.
+
+The [v0.1.0-rc.1 draft candidate](https://git.dx.pe/Tarnover/blob/releases/tag/v0.1.0-rc.1) is pinned to `548a379`. All nine uploaded assets were checked against the intended filenames and sizes: the runner-built Linux x86_64 archive and wheel, the existing ARM64/Linux and macOS SDK cross-builds, archive sidecars, the versioned installer and SHA256SUMS. The authenticated hosted installer successfully downloaded, checksum-verified and installed the candidate into a disposable prefix. The release notes explicitly retain the native-platform and two-user timing gates; the draft is not a published release. The checked-in checksum manifest records these candidate bytes.
