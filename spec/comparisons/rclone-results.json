@@ -1,0 +1,295 @@
+{
+  "method": "scripted actors; loopback MinIO; disposable credentials; no model calls",
+  "executed_at_utc": "2026-12-17T19:56:18.412250+00:00",
+  "environment": {
+    "os": "Linux",
+    "architecture": "x86_64",
+    "python": "3.14.4"
+  },
+  "harness_sha256": "ec0ccd5fbf21f56c12cfe985ce13248cd64ff258b57adf2c8bc3a76f6b0c8210",
+  "versions": {
+    "blob": {
+      "version": "blob 0.1.0",
+      "binary_sha256": "826b314c4d9492158a8df0e756e075d56834ce40feef25ae8f063eb48e8280fe"
+    },
+    "rclone": {
+      "version": "rclone v1.76.1",
+      "binary_sha256": "61cf690cecc327eb3d9cfa0fcb2555f1a068c580ab59ae2bbd87f15ddd9c2192"
+    },
+    "minio": {
+      "version": "minio version DEVELOPMENT.GOGET (commit-id=DEVELOPMENT.GOGET)",
+      "binary_sha256": "477a71a65bc711006b3b24b327ed5cdc2f718a3b9f3c6ad5cb10f4c221f2f1cc"
+    }
+  },
+  "trials": [
+    {
+      "observations": {
+        "sequential_handoff": {
+          "blob": "pass",
+          "rclone": "pass",
+          "checks": [
+            "exact artifact bytes",
+            "remaining work",
+            "final status",
+            "second workspace"
+          ]
+        },
+        "stale_writers": {
+          "blob": {
+            "accepted": 1,
+            "rejected": [
+              "conflict"
+            ]
+          },
+          "rclone": {
+            "both_edits_preserved": true,
+            "remote_files": [
+              "task.json.conflict1",
+              "task.json.conflict2",
+              "unchanged.txt"
+            ],
+            "canonical_task_present": false,
+            "resolution": "caller must reconcile conflict copies"
+          }
+        },
+        "history": {
+          "blob_versions": 3,
+          "rclone_one_publish_after_two_edits": [
+            true,
+            false,
+            true
+          ],
+          "rclone_publish_every_edit_with_unique_backup": [
+            true,
+            true,
+            true
+          ]
+        },
+        "missing_artifact": {
+          "blob": "rejected before checkpoint commit",
+          "rclone": "upload succeeds; skill detects missing file on resume"
+        },
+        "fresh_device_recovery": {
+          "blob": "pass: phrase + backend credentials",
+          "rclone": "pass: crypt password + salt + backend credentials/location"
+        },
+        "namespace_permission": {
+          "blob": "out-of-scope MCP write rejected",
+          "rclone": "same crypt credential wrote outside the task prefix; separate isolation required",
+          "boundary": "Blob token scopes do not sandbox agents with owner-level filesystem access"
+        },
+        "tamper_detection": {
+          "blob": "modified ciphertext rejected",
+          "rclone": "modified ciphertext rejected"
+        },
+        "replay_detection": {
+          "blob": "old head rejected on device that observed newer version",
+          "rclone": "old valid ciphertext decrypted; skill digest can detect mismatch if trusted checkpoint survives",
+          "limit": "Blob fresh-device recovery does not inherit prior device rollback memory"
+        },
+        "remote_ciphertext_scan": {
+          "blob": {
+            "canary_absent": true,
+            "objects": 31,
+            "bytes": 30014
+          },
+          "rclone": {
+            "canary_absent": true,
+            "objects": 16,
+            "bytes": 2550
+          }
+        }
+      },
+      "timings": {
+        "blob_two_device_setup_seconds": 0.25414120400091633,
+        "rclone_two_directory_setup_seconds": 0.048783189995447174,
+        "blob_handoff_seconds": 0.02638412598753348,
+        "rclone_handoff_seconds": 0.2980373799800873,
+        "blob_fresh_home_recovery_seconds": 0.11399481000262313,
+        "rclone_fresh_config_recovery_seconds": 0.11027031700359657
+      }
+    },
+    {
+      "observations": {
+        "sequential_handoff": {
+          "blob": "pass",
+          "rclone": "pass",
+          "checks": [
+            "exact artifact bytes",
+            "remaining work",
+            "final status",
+            "second workspace"
+          ]
+        },
+        "stale_writers": {
+          "blob": {
+            "accepted": 1,
+            "rejected": [
+              "conflict"
+            ]
+          },
+          "rclone": {
+            "both_edits_preserved": true,
+            "remote_files": [
+              "task.json.conflict1",
+              "task.json.conflict2",
+              "unchanged.txt"
+            ],
+            "canonical_task_present": false,
+            "resolution": "caller must reconcile conflict copies"
+          }
+        },
+        "history": {
+          "blob_versions": 3,
+          "rclone_one_publish_after_two_edits": [
+            true,
+            false,
+            true
+          ],
+          "rclone_publish_every_edit_with_unique_backup": [
+            true,
+            true,
+            true
+          ]
+        },
+        "missing_artifact": {
+          "blob": "rejected before checkpoint commit",
+          "rclone": "upload succeeds; skill detects missing file on resume"
+        },
+        "fresh_device_recovery": {
+          "blob": "pass: phrase + backend credentials",
+          "rclone": "pass: crypt password + salt + backend credentials/location"
+        },
+        "namespace_permission": {
+          "blob": "out-of-scope MCP write rejected",
+          "rclone": "same crypt credential wrote outside the task prefix; separate isolation required",
+          "boundary": "Blob token scopes do not sandbox agents with owner-level filesystem access"
+        },
+        "tamper_detection": {
+          "blob": "modified ciphertext rejected",
+          "rclone": "modified ciphertext rejected"
+        },
+        "replay_detection": {
+          "blob": "old head rejected on device that observed newer version",
+          "rclone": "old valid ciphertext decrypted; skill digest can detect mismatch if trusted checkpoint survives",
+          "limit": "Blob fresh-device recovery does not inherit prior device rollback memory"
+        },
+        "remote_ciphertext_scan": {
+          "blob": {
+            "canary_absent": true,
+            "objects": 31,
+            "bytes": 30014
+          },
+          "rclone": {
+            "canary_absent": true,
+            "objects": 16,
+            "bytes": 2550
+          }
+        }
+      },
+      "timings": {
+        "blob_two_device_setup_seconds": 0.2560813369927928,
+        "rclone_two_directory_setup_seconds": 0.05035421100910753,
+        "blob_handoff_seconds": 0.02759948599850759,
+        "rclone_handoff_seconds": 0.3028941759839654,
+        "blob_fresh_home_recovery_seconds": 0.11536260100547224,
+        "rclone_fresh_config_recovery_seconds": 0.11270348902326077
+      }
+    },
+    {
+      "observations": {
+        "sequential_handoff": {
+          "blob": "pass",
+          "rclone": "pass",
+          "checks": [
+            "exact artifact bytes",
+            "remaining work",
+            "final status",
+            "second workspace"
+          ]
+        },
+        "stale_writers": {
+          "blob": {
+            "accepted": 1,
+            "rejected": [
+              "conflict"
+            ]
+          },
+          "rclone": {
+            "both_edits_preserved": true,
+            "remote_files": [
+              "task.json.conflict1",
+              "task.json.conflict2",
+              "unchanged.txt"
+            ],
+            "canonical_task_present": false,
+            "resolution": "caller must reconcile conflict copies"
+          }
+        },
+        "history": {
+          "blob_versions": 3,
+          "rclone_one_publish_after_two_edits": [
+            true,
+            false,
+            true
+          ],
+          "rclone_publish_every_edit_with_unique_backup": [
+            true,
+            true,
+            true
+          ]
+        },
+        "missing_artifact": {
+          "blob": "rejected before checkpoint commit",
+          "rclone": "upload succeeds; skill detects missing file on resume"
+        },
+        "fresh_device_recovery": {
+          "blob": "pass: phrase + backend credentials",
+          "rclone": "pass: crypt password + salt + backend credentials/location"
+        },
+        "namespace_permission": {
+          "blob": "out-of-scope MCP write rejected",
+          "rclone": "same crypt credential wrote outside the task prefix; separate isolation required",
+          "boundary": "Blob token scopes do not sandbox agents with owner-level filesystem access"
+        },
+        "tamper_detection": {
+          "blob": "modified ciphertext rejected",
+          "rclone": "modified ciphertext rejected"
+        },
+        "replay_detection": {
+          "blob": "old head rejected on device that observed newer version",
+          "rclone": "old valid ciphertext decrypted; skill digest can detect mismatch if trusted checkpoint survives",
+          "limit": "Blob fresh-device recovery does not inherit prior device rollback memory"
+        },
+        "remote_ciphertext_scan": {
+          "blob": {
+            "canary_absent": true,
+            "objects": 31,
+            "bytes": 30014
+          },
+          "rclone": {
+            "canary_absent": true,
+            "objects": 16,
+            "bytes": 2550
+          }
+        }
+      },
+      "timings": {
+        "blob_two_device_setup_seconds": 0.2582662600034382,
+        "rclone_two_directory_setup_seconds": 0.05128946100012399,
+        "blob_handoff_seconds": 0.02778411700273864,
+        "rclone_handoff_seconds": 0.3026748669799417,
+        "blob_fresh_home_recovery_seconds": 0.11517996099428274,
+        "rclone_fresh_config_recovery_seconds": 0.10727637700620107
+      }
+    }
+  ],
+  "median_seconds": {
+    "blob_two_device_setup_seconds": 0.2560813369927928,
+    "rclone_two_directory_setup_seconds": 0.05035421100910753,
+    "blob_handoff_seconds": 0.02759948599850759,
+    "rclone_handoff_seconds": 0.3026748669799417,
+    "blob_fresh_home_recovery_seconds": 0.11517996099428274,
+    "rclone_fresh_config_recovery_seconds": 0.11027031700359657
+  }
+}

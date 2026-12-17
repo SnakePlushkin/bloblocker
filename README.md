@@ -81,6 +81,8 @@ BLOB_BINARY="$PWD/target/debug/blob" python3 demo/e2e.py
 
 See [executed checks and artifact checksums](spec/VERIFICATION.md) and [implementation decisions and remaining release checks](DECISIONS.md). This is pre-release software; no published installers or independently audited cryptographic implementation are claimed.
 
+The [rclone handoff comparison](spec/comparisons/rclone.md) tests the same sequential workflow, conflicts, history, and recovery against encrypted files plus a small agent skill. It includes a reproducible harness and records where either approach is sufficient.
+
 ## Trust and leakage
 
 The backend can see opaque object IDs, counts, padded sizes, access timing and network addresses. It cannot read plaintext content, namespace paths, object names, tags, author names or TTLs. Deletion by a malicious backend cannot be prevented. Rollback detection uses local SQLite state and starts fresh on a new device; it does not solve malicious forks across devices.
