@@ -8,4 +8,4 @@ No cryptographic audit or production-hardening certification is claimed. The can
 
 Report vulnerabilities privately to **security@thirdkey.ai**. Include the affected version, reproduction steps and impact. Do not place secrets or exploit details in public issues.
 
-Dependency checks fail CI on advisories. The release follow-up removed the initial unmaintained dependency chains; no advisory has been waived. See `DECISIONS.md`.
+Dependency checks fail CI on advisories; no advisory has been waived. See [dependency policy](DECISIONS.md#dependencies-and-releases).

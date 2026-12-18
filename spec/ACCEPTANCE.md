@@ -50,19 +50,3 @@ No recovery phrases, credentials, tokens or private model output should be inclu
 Public GitHub candidates use the [signed release workflow](SIGNED-RELEASES.md).
 Manual runs validate the build and signing; version tags create draft releases
 after all checks pass. Review the draft before publishing.
-
-The existing private Forgejo repository remains a separate release destination.
-Its workflows live under `.forgejo/workflows`. Registered runners and Actions
-enablement are required. Collect all intended platforms into `dist/` before
-publishing a Forgejo candidate. These legacy artifacts are checksum-verified;
-they do not carry the GitHub workflow's Cosign identity.
-
-```sh
-python3 scripts/publish-release.py v0.1.0-rc.1 --notes spec/RELEASE.md --dry-run
-# With an authorized FORGEJO_TOKEN in the environment:
-python3 scripts/publish-release.py v0.1.0-rc.1 --notes spec/RELEASE.md
-```
-
-The second command creates a draft on the origin host at the current committed HEAD, uploads archives, verified sidecars, wheels and the hosted installer, and prints the draft URL. Review that draft before publishing it. `--publish` publishes only after all uploads succeed. Existing releases are never overwritten; if an upload fails, inspect the partial draft before retrying with a new version or removing it. The API token is not written to disk. PyPI/crates.io publication is separate and has not been performed.
-
-After publication, download the installer from the versioned release and run `sh install-release.sh v0.1.0-rc.1`. Private downloads require `BLOB_RELEASE_TOKEN` in the environment. `BLOB_RELEASE_BASE_URL` selects another HTTPS release mirror. The installer verifies the archive checksum before executing or installing the binary.

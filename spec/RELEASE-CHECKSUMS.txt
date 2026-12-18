@@ -1,5 +1,0 @@
-d24c92d2beea4ef8da3763ef951f39d60e4d622c63a2ed9de753ab983e57eff9  blob-aarch64-unknown-linux-gnu.tar.gz
-cde3999c8c2b4eeda0d8a7c1c290c06b7c0b90b7573ed9abfd6d80347ea29c59  blob-x86_64-unknown-linux-gnu.tar.gz
-bd7dc84170aafd2ef256eda882bf9a9799954cf4443876bbfd7657e09b3ea47a  blob_locker-0.1.0-cp39-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl
-42cba45726f481e673a6067d7d5fd400f384feb79fed4ebf9838e43e4e456935  blob_locker-0.1.0-cp39-abi3-manylinux_2_28_aarch64.whl
-8533dd97b58cf81bb207b8c98dbb199a1a49149d00b9665a8ebe444521fd6ca2  blob_locker-0.1.0-cp39-abi3-manylinux_2_28_x86_64.whl

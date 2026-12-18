@@ -1,190 +1,97 @@
-# Performance measurements — 2026-12-18
+# Performance
 
-The benchmark compares the implementation before and after the remote-request
-optimizations in `fb7efd59180fb2b3fd80529e2871c0135f4efa0a`. See
-[raw measurements](performance-results.json) for all trial timings, binary hashes,
-source revisions, acceptance results and bucket cleanup status.
+Measured 2026-12-18: checkpoint creation and task resume with 1, 10 and 100 artifact
+references on local storage, AWS S3 and Cloudflare R2.
 
-Median wall time in seconds; lower is better. Change is reduction in elapsed
-time, so a negative percentage means slower.
+Candidate: `091707e381dfb93dfbb6da7cfd2585e1a57d8a03`. Baseline: `fb7efd5`, which already includes the
+first round of optimizations. [All samples and hashes](performance-results.json)
+are retained. These are medians of three paired trials, in seconds.
 
-| Operation | AWS before | AWS after | Reduction | R2 before | R2 after | Reduction |
-|---|---:|---:|---:|---:|---:|---:|
-| Initialize locker | 9.897 | 4.171 | 57.9% | 15.662 | 5.684 | 63.7% |
-| First 4 KiB write | 0.746 | 0.771 | -3.4% | 1.350 | 1.169 | 13.4% |
-| 4 KiB read after write | 0.596 | 0.459 | 23.0% | 0.836 | 0.684 | 18.2% |
-| Second 4 KiB write | 0.768 | 0.683 | 11.0% | 1.228 | 1.054 | 14.1% |
-| Save checkpoint (one artifact) | 1.184 | 0.912 | 23.0% | 1.691 | 1.463 | 13.5% |
-| Resume named task | 1.481 | 0.777 | 47.5% | 1.847 | 1.073 | 41.9% |
-| Discover checkpoints | 4.681 | 1.431 | 69.4% | 5.769 | 1.501 | 74.0% |
-| Recover on second device | 2.414 | 2.296 | 4.9% | 2.630 | 2.410 | 8.4% |
+| Operation | References | AWS before | AWS after | Speedup | R2 before | R2 after | Speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Save checkpoint | 1 | 0.915 | 0.900 | 1.02× | 1.189 | 1.222 | 0.97× |
+| Resume task | 1 | 0.761 | 0.746 | 1.02× | 0.985 | 0.912 | 1.08× |
+| Save checkpoint | 10 | 3.643 | 1.247 | 2.92× | 4.391 | 1.629 | 2.70× |
+| Resume task | 10 | 3.485 | 1.083 | 3.22× | 3.674 | 1.151 | 3.19× |
+| Save checkpoint | 100 | 32.098 | 2.955 | 10.86× | 37.205 | 4.252 | 8.75× |
+| Resume task | 100 | 31.947 | 2.771 | 11.53× | 34.287 | 3.284 | 10.44× |
 
-AWS initialization is 2.37× faster; R2 initialization is 2.76× faster.
-Discovery is 3.27× faster on AWS and 3.84× faster on R2. Named resume
-improves by 47.5% and 41.9%, respectively. The first AWS write is 3.4%
-slower in this run; recovery improves only 4.9% on AWS and 8.4% on R2.
-These are workload-specific gains, not a claim that every operation is faster.
+| Local operation | References | Before (ms) | After (ms) |
+|---|---:|---:|---:|
+| Save checkpoint | 1 | 1.0 | 0.9 |
+| Resume task | 1 | 0.7 | 0.7 |
+| Save checkpoint | 10 | 2.4 | 1.2 |
+| Resume task | 10 | 2.3 | 1.1 |
+| Save checkpoint | 100 | 16.3 | 3.4 |
+| Resume task | 100 | 17.3 | 4.1 |
 
-| Local operation | Before (ms) | After (ms) |
-|---|---:|---:|
-| Initialize locker | 108.3 | 106.4 |
-| First 4 KiB write | 0.9 | 0.8 |
-| 4 KiB read after write | 0.5 | 0.6 |
-| Second 4 KiB write | 0.6 | 0.5 |
-| Save checkpoint (one artifact) | 0.7 | 0.6 |
-| Resume named task | 0.8 | 0.5 |
-| Discover checkpoints | 2.0 | 1.6 |
-| Recover on second device | 104.5 | 105.3 |
-
-Local object operations are at or below 2 ms in these median measurements.
-This, together with the reduced remote request count, supports prioritizing
-network round trips over cryptographic micro-optimization for this workload.
-
-Both final cloud builds pass the full CLI/MCP/recovery acceptance flow and
-the under-10-second initialization gate. Acceptance initialization took
-4.18 seconds on AWS and
-5.79 seconds on R2.
-Every disposable cloud object and bucket was deleted successfully.
-
-Separate earlier backend conformance runs passed on AWS (388.80 s) and
-R2 (572.57 s), including pagination and concurrent conditional writes.
-The baseline release passed full AWS acceptance at 9.92 s initialization.
-Baseline R2 functionality passed but initialization took 14.75 s, failing
-the latency gate. Those earlier revisions and failures are retained in the
-raw record; they are distinct from the final optimized runs.
-
-## Method and limits
-
-- Three paired trials per backend, alternating before/after execution order.
-  Each trial creates a fresh locker and runs initialization, a 4 KiB text write,
-  a read, a second write to the same object, a checkpoint with one artifact,
-  named resume, checkpoint discovery, and recovery into a second device home.
-- The MCP process stays connected during object operations. Initialization and
-  recovery timings include CLI startup and daemon startup; object timings cover
-  the full MCP call. MCP connection setup is outside those object timings.
-- The first write uses a new object in a fresh locker. The second write is a new
-  version of that object after a read; it is not an identical cold-write workload.
-  Read timing follows a write and does not represent a fresh-device cold read.
-- Local Linux x86_64 host: AMD Ryzen 9 7900X, Python 3.14.4. AWS S3 uses us-west-2;
-  Cloudflare R2 uses its account S3 endpoint with no explicit placement hint.
-  The two provider suites ran concurrently, with sequential trials within each.
-  No remote compute placement or dedicated network isolation was used.
-- Baseline source: `ebfe5b8bdeef98b849578b141edc754043036070`, downloaded from
-  [GitHub validation run 50374110631](https://github.com/tarnover/bloblocker/actions/runs/50374110631).
-  Candidate source: `fb7efd59180fb2b3fd80529e2871c0135f4efa0a`, built locally with
-  `cargo build --release -p blob-cli --locked`, Rust 1.100.1. Both are optimized
-  builds; the baseline targets glibc 2.28. This compares delivered binaries, not
-  an isolated same-build-environment experiment.
-- Test lockers use `--insecure-file-key`; OS keyring interaction, passphrase KDF
-  cost, model response time and human setup time are excluded. Contents and
-  checkpoint references are asserted, and second-device recovery is checked.
-  The separate full acceptance flow covers scopes, revocation, version pinning,
-  conflicts, ranges, file boundaries, and ciphertext canaries.
-- Medians of three samples describe this run only. They do not establish p95/p99,
-  throughput under contention, large-object performance, or a provider ranking.
-  Small differences can be network or scheduling noise. Raw samples are retained
-  so regressions and variance remain visible.
+All 18 trials pass, including ordered pinned references, hashes and recovery.
+Both cloud providers also pass the full CLI/MCP acceptance flow; all test
+objects and both disposable buckets were removed. Acceptance initialization
+took 4.06 s on AWS and 4.43 s on R2. The one-artifact checkpoint is 2.8% slower
+on R2 in this run; the single-artifact read path is intentionally preserved.
+Three samples cannot separate small implementation effects from network and
+scheduling variation.
 
 ## What changed
 
-Initialization previously made 43 core storage calls (21 writes and 22 reads).
-It now makes 12 writes and no reads, excluding the unchanged S3 conditional-write
-probe and CLI/daemon startup. Nine default keyrings upload with at most eight in
-flight, then one conditional update publishes the complete namespace index. An
-initial empty index keeps interrupted setup recoverable. A regression test checks
-the request count, publication order, interrupted setup and conditional-write
-conflicts.
+Artifact validation loads one fresh namespace index and one authenticated keyring
+per namespace, then reads up to eight heads concurrently. With 100 references in
+two namespaces, that is 103 storage reads instead of 300, excluding the checkpoint
+object's own read/write. Metadata is shared only within the request.
 
-Namespace policy and keyring reads now overlap. Both remain fresh and authenticated
-for every operation; a speculative keyring miss is retried after observing the
-namespace index. Named resume reuses the authenticated head used to read its
-checkpoint instead of fetching it again. Discovery scans up to eight permitted
-namespaces concurrently. Recovery avoids a duplicate locker open.
+Per-object locks replace the global observation lock. Unrelated objects can be
+read concurrently while same-object reads and version-floor updates remain
+ordered. SQLite observations reserve their write transaction before reading the
+version floor, avoiding contention with token authentication.
 
-No storage-format, encryption, conflict, revocation or durability guarantee was
-relaxed. An independent IPC correction preserves partially received frames across
-the daemon's periodic token checks; regression tests cover fragmented messages and
-revocation during an incomplete message.
+Permissions, version pins, duplicates, result order, expiry, pruning, conditional
+writes and rollback detection remain enforced. Batches do not provide an atomic
+snapshot across objects. [Verification](VERIFICATION.md) records regression and
+cloud acceptance coverage.
 
-## Next speed improvements
+## Method and limits
 
-The [artifact batching follow-up](ARTIFACT-PERFORMANCE.md) implements the first
-two priorities below and measures 1-, 10- and 100-artifact handoffs. The tables
-above remain the original `ebfe5b8` → `fb7efd5` measurements.
+- Three paired trials per backend, alternating before/after order. Both executables
+  are local optimized builds with Rust 1.100.1 and the same release profile.
+- Linux x86_64, AMD Ryzen 9 7900X, Python 3.14.4. AWS uses us-west-2; R2 uses its
+  S3 endpoint without a placement hint. Provider suites run concurrently.
+- Each trial creates a fresh locker and 100 distinct 4 KiB objects across two
+  namespaces. Fixture writes use eight persistent daemon IPC connections that
+  authenticate before writing, avoiding a concurrent-authentication race in the
+  baseline. The fixed candidate also passes the original concurrent MCP fixture.
+- Measured operations run sequentially through a persistent stdio MCP client,
+  including normal per-call daemon authentication. Connections are warm; setup,
+  fixture writes and recovery are outside the timings.
+- Every trial verifies ordered pinned URIs, hashes, sizes and availability, then
+  edits an artifact and checks its pinned revision from a recovered device home.
+- Three samples do not establish tail latency, cold-start performance, large-file
+  throughput, a storage-provider ranking or human setup time.
 
-With the current API, pass a known task ID to `blob_resume` instead of discovering
-tasks first. If discovery is needed and the namespace is known, provide that
-namespace to avoid scanning the others. Keep the daemon and MCP connection open
-across operations. These options already exist and require no format changes.
-
-The remaining proposals come from the measured timings and request paths, not
-measured promises of further speedup. Start with per-operation request counts and
-latency spans, then repeat larger workloads and at least 30 trials before setting
-tail-latency targets. Keep object names, credentials and content out of telemetry.
-
-1. **Batch work within checkpoint and resume calls — implemented.** Artifact
-   validation now groups fresh namespace metadata within the request and performs
-   independent head reads with bounded concurrency. Permission, expiry, pruning,
-   version-pinning and conflict checks remain in place.
-2. **Remove unrelated-object serialization — implemented.** Head observations are
-   ordered per object, and uncached listing heads load concurrently. Tests cover
-   delayed replies, lock-registry cleanup, concurrent writers, real rollback and
-   shared SQLite bookkeeping.
-3. **Reduce range-read round trips.** A range currently fetches a fixed header, the
-   full header, the object size, and then each encrypted chunk sequentially.
-   Return total size with the range response and coalesce adjacent encrypted
-   chunks into bounded requests, retaining authenticated header, length and chunk
-   checks. Measure partial reads of 1 MiB, 8 MiB and 100 MiB objects.
-4. **Reduce discovery work at scale.** Reuse the request's fresh namespace index,
-   and fetch selected checkpoint payloads concurrently. An encrypted checkpoint
-   catalog could later avoid scanning unrelated objects, but it needs a defined
-   update, recovery and conflict protocol; simply caching a stale index is not an
-   equivalent change.
-5. **Add bounded caching of immutable encrypted versions.** After validating the
-   current policy and head, reuse verified version ciphertext locally. Preserve
-   pruning, expiry and deletion semantics; any offline behavior must be explicit.
-   This targets repeated reads, not the first read or durable writes.
-
-For deployment, measure the network path and keep compute close to its bucket.
-AWS recommends same-region compute and bounded parallel requests in its
-[S3 performance guidelines](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance-guidelines.html).
-The daemon already reuses an AWS SDK client; it does not construct one per object.
-The read path still needs fresh metadata, an authenticated head, and content;
-the write path still needs metadata, a head read, a durable version upload and a
-conditional head update. Avoiding more of these network stages requires careful
-protocol changes. Disabling those checks or acknowledging a write before remote
-commit would change the product's guarantees.
+All trial timings and binary hashes are in [the raw results](performance-results.json).
 
 ## Reproduce
 
-Build two revisions into separate binary paths; do not rebuild either executable
-while the benchmark runs. Python 3.11 or newer is required.
+Keep the baseline and candidate binaries unchanged throughout the run. Requires
+Python 3.11 or newer.
 
 ```sh
-python3 demo/benchmark.py \
+python3 demo/benchmark_artifacts.py \
   --binary before=/absolute/path/to/baseline/blob \
   --binary after=/absolute/path/to/candidate/blob \
-  --runs 3 --output /tmp/blob-local-results.json
+  --runs 3 --output /tmp/blob-artifact-results.json
 ```
 
-For cloud testing, first create a private disposable bucket using your provider's
-tools, configure credentials through the usual AWS SDK environment/profile, and
-set the endpoint and region:
+For cloud tests, configure credentials and set `BLOB_TEST_S3_BUCKET`,
+`AWS_ENDPOINT_URL` and `AWS_REGION` for a private disposable bucket (`auto` for
+R2). Each trial uses a unique prefix. The harness cleans up local homes and
+processes; the caller must remove remote test objects and the bucket.
+`demo/benchmark.py` also measures initialization, reads, writes and discovery.
 
-```sh
-export BLOB_TEST_S3_BUCKET=YOUR_DISPOSABLE_BUCKET
-export AWS_REGION=us-west-2
-export AWS_ENDPOINT_URL=https://s3.us-west-2.amazonaws.com
-python3 demo/benchmark.py \
-  --binary before=/absolute/path/to/baseline/blob \
-  --binary after=/absolute/path/to/candidate/blob \
-  --runs 3 --output /tmp/blob-s3-results.json
-BLOB_BINARY=/absolute/path/to/candidate/blob python3 demo/e2e.py
-```
+## Further work
 
-For R2, use its S3 endpoint and `AWS_REGION=auto` with R2 S3 credentials. Every
-trial uses a unique remote prefix. The harness removes its temporary local homes
-and stops its daemons; the caller must delete test objects and the disposable
-bucket afterward. The recorded cloud runs used wrappers that performed this
-cleanup even on failure. Never point cleanup commands at an existing data bucket.
-Acceptance output may contain recovery material; publish only sanitized results.
+Measure before changing these paths; no further speedup is claimed yet.
+
+- Coalesce adjacent encrypted range reads while retaining length and chunk authentication.
+- Reuse fresh namespace metadata and fetch checkpoint payloads concurrently during discovery.
+- Evaluate bounded caching of immutable versions without bypassing policy, expiry or pruning.

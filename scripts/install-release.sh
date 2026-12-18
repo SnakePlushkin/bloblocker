@@ -6,7 +6,7 @@ prefix=${2:-"$HOME/.local"}
 case "$version" in v[0-9]*|[0-9]*) ;; *) echo 'Expected a release version.' >&2; exit 1 ;; esac
 case "$version" in *[!A-Za-z0-9._-]*) echo 'Invalid release version.' >&2; exit 1 ;; esac
 case "$version" in v*) ;; *) version="v$version" ;; esac
-base=${BLOB_RELEASE_BASE_URL:-https://git.dx.pe/Tarnover/blob/releases/download}
+base=${BLOB_RELEASE_BASE_URL:?Set BLOB_RELEASE_BASE_URL for this legacy installer; use install-github-release.sh for signed GitHub releases}
 case "$(uname -s)" in
   Linux) platform=unknown-linux-gnu ;;
   Darwin) platform=apple-darwin ;;

@@ -1,8 +1,57 @@
 # blob.locker storage format v1
 
-Suite 1 implements X-Wing draft-connolly-cfrg-xwing-kem-06, via RustCrypto x-wing 0.1.1.
+## Crypto suite
 
-Identifiers and derivations (normative)
+Suite `0x0001` implements X-Wing draft-connolly-cfrg-xwing-kem-06 through
+RustCrypto x-wing 0.1.1. It uses XChaCha20-Poly1305 (32-byte keys, 24-byte nonces,
+16-byte tags), HKDF-SHA256 for derivation, HMAC-SHA256 for identifiers, and SHA-256
+for content hashes. Random keys and non-STREAM nonces use the OS CSPRNG.
+X-Wing public keys are 1216 bytes and encapsulations are 1120 bytes, producing a
+32-byte shared secret. Unknown suites are rejected with `unsupported_suite`.
+
+## Key hierarchy
+
+```
+Recovery phrase (BIP39, 24 English words = 256-bit entropy)
+        │  master_secret = the 32 raw entropy bytes (no BIP39 PBKDF2 step)
+        ▼
+HKDF-SHA256(ikm = master_secret, salt = "blob.locker/v1", info = <label>) ->
+   ├─ "account-kem"   32 B  -> X-Wing decapsulation seed -> account keypair (pk 1216 B)
+   ├─ "names"         32 B  -> K_names (HMAC key for ns_id)
+   ├─ "index"         32 B  -> K_index (encrypts namespace index + key check)
+   └─ "local"         32 B  -> K_local (reserved: local cache encryption, unused in v1)
+
+Per namespace:
+   NSK  = 32 random bytes, wrapped to the account X-Wing public key (ns keyring file)
+   HKDF-SHA256(ikm = NSK, salt = ns_id, info = <label>) ->
+       ├─ "names"    -> K_names_ns  (HMAC key for obj_id)
+       ├─ "head"     -> K_head      (encrypts head records)
+       └─ "dek-wrap" -> K_dekwrap   (wraps per-version DEKs)
+
+Per object version:
+   DEK = 32 random bytes, wrapped under K_dekwrap with XChaCha20-Poly1305
+   DEK encrypts the version metadata and every content chunk.
+```
+
+The phrase recovers the keys; recovery also requires the surviving backend data.
+`blob init --recover` derives the account keys and verifies `locker.json`'s
+`key_check` before use. Local key storage uses the OS keyring, or a passphrase
+file protected with Argon2id (64 MiB, three iterations, parallelism one).
+
+## Names and versions
+
+Namespace paths have 1–8 slash-separated segments, each matching
+`[a-z0-9][a-z0-9._-]{0,63}` and not starting with `blb_`. Nested namespaces have
+independent keys. Object names are 1–512 UTF-8 bytes without control characters;
+a name may contain `/`. User-facing URIs are `blob://NAMESPACE/blb_ID`, optionally
+followed by `@VERSION`.
+
+Versions are increasing `u64` values starting at one. Put, checkpoint, restore
+and delete each create a new version. Restore copies retained content into a new
+version; delete writes a tombstone. Retention and expiry remain enforced for
+pinned references.
+
+## Identifiers and derivations
 
 ```
 ns_id      = HMAC-SHA256(K_names,    "ns\0"  || utf8(namespace_path))[0..16]
@@ -15,11 +64,11 @@ Backend keys use `b32`. User-facing IDs are `blb_` + `b32(obj_id)`.
 
 ---
 
-## 8. Storage format (open spec)
+## Record encoding
 
-All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, via `ciborium` with sorted map keys). Write this section out as `spec/FORMAT.md` with test vectors in `spec/vectors/*.json`.
+All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, via `ciborium` with sorted map keys).
 
-### 8.1 Backend key layout
+### Backend key layout
 
 ```
 <root>/locker.json                                   plaintext JSON, no secrets
@@ -29,9 +78,9 @@ All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, vi
 <root>/ns/<b32 ns_id>/o/<b32 obj_id>/<ver20>-<r8>    kind 1, immutable version file
 ```
 
-`<ver20>` is the version zero-padded to 20 digits. `<r8>` is 8 random lowercase hex chars so concurrent writers never collide on a file name; the head decides which file is canonical (section 9.3).
+`<ver20>` is the version zero-padded to 20 digits. `<r8>` is 8 random lowercase hex chars so concurrent writers never collide on a file name; the head decides which file is canonical (see [conditional writes](#conditional-writes)).
 
-### 8.2 Common envelope prefix (12 bytes)
+### Common envelope prefix (12 bytes)
 
 | Offset | Size | Field |
 |---|---|---|
@@ -42,7 +91,7 @@ All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, vi
 | 8 | 2 | `flags`: bit0 = padded, bit1 reserved (compressed), bit2 reserved (signed); others MUST be 0 |
 | 10 | 2 | reserved, MUST be 0 |
 
-### 8.3 `locker.json`
+### `locker.json`
 
 ```json
 {
@@ -61,7 +110,7 @@ All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, vi
 
 Written once with put-if-absent. `blob init` against a backend that already has a `locker.json` refuses unless `--recover`.
 
-### 8.4 Kind 1: object version file
+### Kind 1: object version file
 
 ```
 prefix (12)
@@ -69,7 +118,7 @@ locker_id        16
 ns_id            16
 obj_id           10
 version          u64
-key_gen          u32   (NSK generation; always 1 in MVP, reserved for rotation)
+key_gen          u32   (NSK generation; always 1 in v1, reserved for rotation)
 chunk_size       u32   (default 65536)
 chunk_count      u32
 dek_nonce        24
@@ -88,7 +137,7 @@ chunk[0..chunk_count]      each = ciphertext of up to chunk_size bytes + 16-byte
 
 `VersionMeta` (CBOR map, text keys): `name`, `content_type`, `plaintext_len`, `sha256` (32 bytes), `created_at`, `written_by`, `tags`, `meta`, `approx_tokens`, `expires_at` (or null), `deleted` (bool).
 
-### 8.5 STREAM chunk encryption
+### STREAM chunk encryption
 
 ```
 nonce_i = stream_prefix(19) || u32_be(i) || last_flag(1)    // last_flag = 0x01 on the final chunk, else 0x00
@@ -97,11 +146,11 @@ ct_i    = XChaCha20-Poly1305(DEK, nonce_i, pt_i, aad = H)
 
 Decoders MUST fail with `integrity_error` on any tag failure, a missing final chunk, extra data after the final chunk, or `chunk_count` that disagrees with file length.
 
-### 8.6 Padding
+### Padding
 
 When `flags.bit0` is set (default on), plaintext is zero-padded to the Padmé length of `plaintext_len` before chunking; the true length is in `VersionMeta.plaintext_len`. This bounds size leakage to about 12%.
 
-### 8.7 Kind 2: head
+### Kind 2: head
 
 ```
 prefix (12) || locker_id 16 || ns_id 16 || obj_id 10 || nonce 24 || ct
@@ -112,12 +161,12 @@ ct = XChaCha20-Poly1305(K_head, nonce, CBOR(HeadRecord), aad = prefix..obj_id)
 ```
 current:   VersionEntry            // copy of the latest version's full meta + file key
 versions:  [VersionEntry]          // newest first, at most max_versions
-VersionEntry = { version, file, created_at, plaintext_len, written_by, deleted, sha256 }
+VersionEntry = { version, file, ...VersionMeta }
 ```
 
 Head is what `list` and `stat`-style calls read, so listing never downloads content.
 
-### 8.8 Kind 3: namespace keyring
+### Kind 3: namespace keyring
 
 ```
 prefix (12) || locker_id 16 || ns_id 16 || key_gen u32 || entry_count u16 || entries
@@ -126,9 +175,9 @@ KEK   = HKDF-SHA256(ikm = xwing_shared_secret, salt = locker_id || ns_id, info =
 wrapped_nsk = XChaCha20-Poly1305(KEK, wrap_nonce, NSK, aad = prefix..key_gen || recipient)
 ```
 
-MVP writes exactly one entry (the account). The list exists for sharing later.
+Version 1 writes exactly one entry: the account recipient.
 
-### 8.9 Kind 4: namespace index
+### Kind 4: namespace index
 
 ```
 prefix (12) || locker_id 16 || nonce 24 || ct
@@ -137,13 +186,28 @@ ct = XChaCha20-Poly1305(K_index, nonce, CBOR({ "namespaces": { path: { "ns_id": 
 
 Updated with CAS.
 
-### 8.10 Test vectors
+### Test vectors
 
-`spec/vectors/` MUST contain, generated by a fixed-seed test and checked in: recovery phrase → account pk + K_names + ns_id/obj_id for sample names; NSK wrap/unwrap; a version file for empty, 1-byte, 65536-byte and 200,000-byte plaintexts; a head; a keyring; an index. A test re-derives and decrypts every vector.
+The checked-in [test vectors](vectors/suite1.json) use fixed synthetic inputs: recovery phrase → account pk + K_names + ns_id/obj_id for sample names; NSK wrap/unwrap; a version file for empty, 1-byte, 65536-byte and 200,000-byte plaintexts; a head; a keyring; an index. A test re-derives and decrypts every vector.
 
----
+## Conditional writes
 
+1. Read the current head and its ETag, or observe that it is absent.
+2. Enforce `if_version` when supplied; zero requires an absent object.
+3. Encrypt and upload the next immutable version with put-if-absent.
+4. Publish the new head with If-Match on the old ETag, or If-None-Match for a new head.
+5. On a failed head precondition, return a conflict for an explicit `if_version`.
+   Otherwise retry from the read, up to five retries, then return a conflict.
 
-## Clarifications
+The head is the source of truth. Garbage collection removes unreferenced version
+files older than one hour. Retained tombstone heads preserve monotonic numbering.
 
-Head entries include full VersionMeta flattened alongside version and file, as required by the listing contract. CBOR map keys sort by their deterministic encoded bytes (RFC 8949 core deterministic ordering). Head and index IDs are CBOR byte strings. Namespace keyrings in v1 contain exactly one recipient.
+The daemon remembers the highest observed version per object in local SQLite.
+A lower head returns `rollback_detected`; `blob doctor --accept-rollback URI`
+allows explicit acceptance. A fresh device has no previous observation history.
+
+## Encoding clarifications
+
+Head entries include full VersionMeta flattened alongside version and file.
+CBOR map keys sort by their deterministic encoded bytes (RFC 8949 core
+deterministic ordering). Head and index IDs are CBOR byte strings.

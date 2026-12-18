@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>blob.locker — Your agents change. Your memory stays.</title>
-  <meta name="description" content="Encrypted files and task checkpoints for your coding agents. Resume across sessions and models, with local or S3-compatible storage you control. Open source.">
+  <meta name="description" content="Start in Claude Code. Continue in Codex or any MCP-compatible agent. Encrypted files, findings, and task checkpoints that move with you across agents and sessions. Open source.">
   <meta name="theme-color" content="#8f2bff">
   <meta property="og:type" content="website">
   <meta property="og:title" content="blob.locker — Your agents change. Your memory stays.">
-  <meta property="og:description" content="Give your agents a shared memory, and keep the keys. Encrypted files and task checkpoints on your own storage.">
+  <meta property="og:description" content="Start in Claude Code. Continue in Codex or any MCP-compatible agent. Keep your files, findings, and next steps together. Encrypted locally and stored where you choose.">
   <meta property="og:image" content="{{SOCIAL_URL}}">
   <meta property="og:image:alt" content="The purple Blob mascot peeking out of a mint green locker, beside the blob.locker wordmark.">
   <meta name="twitter:card" content="summary_large_image">
@@ -45,7 +45,7 @@
       <div class="hero-copy">
         <p class="eyebrow"><span class="label">OPEN SOURCE</span> A little locker. A lot of context.</p>
         <h1 id="hero-title">Your agents change.<br><span>Your memory stays.</span></h1>
-        <p class="lede">A shared locker for your coding agents’ files, findings, and task checkpoints. Encrypted on your machine. Stored where you choose. Ready for whoever picks up next.</p>
+        <p class="lede">Start a task in Claude Code. Continue in Codex or any other MCP-compatible agent. Blob keeps your files, findings, and next steps together so you can switch agents or sessions without starting over. Encrypted locally. Stored where you choose.</p>
         <div class="cta"><a class="btn primary" href="#start">Get started</a><a class="btn" href="#handoff">See a handoff</a></div>
         <p class="hero-note">Local first. S3 when you need it. Your keys, always.</p>
       </div>
@@ -157,7 +157,7 @@ blob connect codex --skill</code></pre><p class="command-note">Restart the clien
         <details><summary>Which storage providers work today?</summary><p>S3-compatible storage. Tested with AWS S3, Cloudflare R2, MinIO, and RustFS.</p></details>
         <details><summary>Can I use it across machines?</summary><p>Yes, with access to the same remote locker. Recover on the new machine using the original phrase and backend location, then connect its agent client. A local-only locker stays on its machine unless you deliberately back it up or move it.</p></details>
         <details><summary>Is there a hosted version?</summary><p>Not yet. The current focus is the open-source client and storage you control. You can use Blob today without a subscription. Follow the <a href="{{REPO_URL}}">repository</a> for release updates.</p></details>
-        <details><summary>Is this ready for a production rollout?</summary><p>Blob is an early release. Linux CLI, MCP, SDK, and local S3-compatible tests pass, including a user-reported live handoff. Native platform checks and further independent trials remain. The cryptographic implementation has not had an independent audit. <a href="{{DOCS_BASE}}/spec/VERIFICATION.md">See the verification record.</a></p></details>
+        <details><summary>Is this ready for a production rollout?</summary><p>Blob is an early release. Linux and macOS CLI/MCP checks, Python SDK tests, and live AWS S3 and Cloudflare R2 acceptance pass. Some release checks and independent user trials remain. The cryptographic implementation has not had an independent audit. <a href="{{DOCS_BASE}}/spec/VERIFICATION.md">See the verification record.</a></p></details>
       </div>
     </section>
 

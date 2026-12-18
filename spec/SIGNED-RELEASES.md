@@ -87,9 +87,7 @@ the binary. It installs atomically to `~/.local/bin/blob`; a second argument
 selects another prefix. It does not modify existing lockers. Restart an existing
 daemon when idle to use the new executable.
 
-The older `install-release.sh` and `publish-release.py` remain available for
-existing Forgejo candidates; they use checksum verification and do not claim
-GitHub OIDC signatures. PyPI and crates.io publishing are separate.
+PyPI and crates.io publishing are separate.
 
 ## Validation
 

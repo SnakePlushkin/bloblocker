@@ -1,7 +1,7 @@
 # blob.locker website
 
-The marketing site lives alongside the client in `site/`. It uses the supplied
-Blob logo and reference design, self-hosted Outfit and JetBrains Mono fonts,
+The marketing site lives alongside the client in `site/`. It uses the
+Blob artwork, self-hosted Outfit and JetBrains Mono fonts,
 and plain HTML, CSS and JavaScript. Font licenses are included in `fonts/`.
 There are no npm dependencies, analytics, remote font requests or signup backend.
 
@@ -46,9 +46,8 @@ The Pages custom domain is `blob.locker`. At the domain's DNS provider, use:
 | A | `@` | `185.199.111.153` |
 | CNAME | `www` | `tarnover.github.io` |
 
-Use Automatic TTL or 300 seconds. Replace the old apex parking/forwarding record
-(`192.64.119.134`) and the old `www` CNAME (`tarnover.com`); keep unrelated mail
-and TXT records. These are GitHub's [documented DNS values](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
+Use Automatic TTL or 300 seconds. Keep unrelated mail and TXT records.
+These are GitHub's [documented DNS values](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
 
 After DNS propagates and GitHub issues the certificate, enable **Enforce HTTPS**
 in repository **Settings → Pages**. DNS propagation and certificate availability
@@ -77,7 +76,3 @@ python3 scripts/check-site.py /tmp/blob-site-preview
 - Product claims follow `QUICKSTART.md`, `spec/STORAGE.md`, and
   `spec/VERIFICATION.md`. Update the site when supported platforms or release
   status change. Do not replace pre-release limitations with unverified claims.
-
-The original logo files are preserved as `images/logo.png` (transparent) and
-`images/logo-white.png`. The supplied reference also provides the mascot, social
-image, favicons, and font files. No image-generation service was used.

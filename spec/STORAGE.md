@@ -1,6 +1,6 @@
 # Storage support
 
-Blob initially supports local directories and the S3-compatible API. Local is
+Blob supports local directories and the S3-compatible API. Local is
 the default. There is no hosted Blob service or native Drive/Dropbox backend.
 
 | Backend | Verification | Intended use |
@@ -47,10 +47,8 @@ This creates a new locker; it does not move an existing local locker. To recover
 an existing S3 locker on another machine, use a fresh `BLOB_HOME`, the same backend
 arguments, and `blob init --recover`, entering the original phrase privately.
 
-## Backups and other providers
+## Backups
 
-Rclone can copy a stopped local Blob store as an encrypted snapshot. Keep recovery
-material separately. Do not infer live concurrent-write support from a successful
-snapshot restore or put a live locker on a sync mount without equivalent backend
-guarantees. See the [Drive experiment](comparisons/drive.md) for measured snapshot
-costs and its cleanup limitation.
+Stop the daemon before taking a snapshot of a local store. Keep recovery material
+separately. File-sync mounts are not supported as live backends; a successful
+snapshot restore does not establish safe concurrent writes.

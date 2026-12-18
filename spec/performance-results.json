@@ -1,11 +1,23 @@
 {
-  "schema": "blob.performance/v1",
+  "schema": "blob.artifact-performance/v1",
   "date": "2026-12-18",
-  "baseline_commit": "ebfe5b8bdeef98b849578b141edc754043036070",
-  "candidate_commit": "fb7efd59180fb2b3fd80529e2871c0135f4efa0a",
-  "harness": "demo/benchmark.py",
-  "baseline_build_run": "https://github.com/tarnover/bloblocker/actions/runs/50374110631",
-  "candidate_build": "cargo build --release -p blob-cli --locked; rustc 1.100.1",
+  "baseline_runtime_commit": "fb7efd59180fb2b3fd80529e2871c0135f4efa0a",
+  "candidate_commit": "091707e381dfb93dfbb6da7cfd2585e1a57d8a03",
+  "harness": "demo/benchmark_artifacts.py",
+  "ci": {
+    "url": "https://github.com/tarnover/bloblocker/actions/runs/50386023948",
+    "conclusion": "success",
+    "rust_tests_per_platform": 36,
+    "platforms": [
+      "Linux",
+      "macOS"
+    ],
+    "s3_conformance": [
+      "MinIO",
+      "RustFS"
+    ]
+  },
+  "builds": "Both local cargo build --release -p blob-cli --locked; rustc 1.100.1",
   "environment": {
     "os": "Linux",
     "architecture": "x86_64",
@@ -24,22 +36,33 @@
     "local": {
       "backend": "local",
       "binaries": {
-        "before": "611f16b42c1151f31ff034e248cd2e4f43160d39f6f50fbf527651ce67dc81b7",
-        "after": "3bb4618a95d1c15d28593be0a78f51d39f51229c287df8169cf75a710e9c4189"
+        "before": "3bb4618a95d1c15d28593be0a78f51d39f51229c287df8169cf75a710e9c4189",
+        "after": "b799296def2c38d13762bce308a5eb18ad757df91af8c40c33ca3938985bd1e1"
       },
+      "artifact_counts": [
+        1,
+        10,
+        100
+      ],
+      "fixture_bytes": 4096,
+      "fixture_namespaces": [
+        "projects",
+        "artifacts"
+      ],
+      "fixture_connections": 8,
+      "fixture_transport": "persistent daemon IPC",
+      "measured_transport": "stdio MCP",
       "trials": [
         {
           "label": "before",
           "iteration": 1,
           "seconds": {
-            "init": 0.1079,
-            "put_4k": 0.0009,
-            "get_4k": 0.0005,
-            "put_4k_warm": 0.0006,
-            "checkpoint": 0.0007,
-            "resume_task": 0.0009,
-            "discover": 0.0021,
-            "recover": 0.1058
+            "checkpoint_1": 0.0011,
+            "resume_1": 0.0008,
+            "checkpoint_10": 0.0026,
+            "resume_10": 0.0023,
+            "checkpoint_100": 0.0176,
+            "resume_100": 0.0177
           },
           "passed": true
         },
@@ -47,14 +70,12 @@
           "label": "after",
           "iteration": 1,
           "seconds": {
-            "init": 0.1057,
-            "put_4k": 0.0008,
-            "get_4k": 0.0006,
-            "put_4k_warm": 0.0006,
-            "checkpoint": 0.0007,
-            "resume_task": 0.0005,
-            "discover": 0.0017,
-            "recover": 0.1053
+            "checkpoint_1": 0.0009,
+            "resume_1": 0.0008,
+            "checkpoint_10": 0.0013,
+            "resume_10": 0.0012,
+            "checkpoint_100": 0.0035,
+            "resume_100": 0.0041
           },
           "passed": true
         },
@@ -62,14 +83,12 @@
           "label": "after",
           "iteration": 2,
           "seconds": {
-            "init": 0.1065,
-            "put_4k": 0.001,
-            "get_4k": 0.0007,
-            "put_4k_warm": 0.0005,
-            "checkpoint": 0.0006,
-            "resume_task": 0.0005,
-            "discover": 0.0016,
-            "recover": 0.1051
+            "checkpoint_1": 0.0008,
+            "resume_1": 0.0007,
+            "checkpoint_10": 0.0011,
+            "resume_10": 0.001,
+            "checkpoint_100": 0.0031,
+            "resume_100": 0.004
           },
           "passed": true
         },
@@ -77,14 +96,12 @@
           "label": "before",
           "iteration": 2,
           "seconds": {
-            "init": 0.1086,
-            "put_4k": 0.0008,
-            "get_4k": 0.0005,
-            "put_4k_warm": 0.0006,
-            "checkpoint": 0.0007,
-            "resume_task": 0.0008,
-            "discover": 0.0018,
-            "recover": 0.1045
+            "checkpoint_1": 0.0008,
+            "resume_1": 0.0006,
+            "checkpoint_10": 0.0024,
+            "resume_10": 0.0023,
+            "checkpoint_100": 0.0156,
+            "resume_100": 0.0166
           },
           "passed": true
         },
@@ -92,14 +109,12 @@
           "label": "before",
           "iteration": 3,
           "seconds": {
-            "init": 0.1083,
-            "put_4k": 0.0009,
-            "get_4k": 0.0005,
-            "put_4k_warm": 0.0006,
-            "checkpoint": 0.0007,
-            "resume_task": 0.0007,
-            "discover": 0.002,
-            "recover": 0.1043
+            "checkpoint_1": 0.001,
+            "resume_1": 0.0007,
+            "checkpoint_10": 0.0022,
+            "resume_10": 0.0023,
+            "checkpoint_100": 0.0163,
+            "resume_100": 0.0173
           },
           "passed": true
         },
@@ -107,61 +122,66 @@
           "label": "after",
           "iteration": 3,
           "seconds": {
-            "init": 0.1064,
-            "put_4k": 0.0008,
-            "get_4k": 0.0005,
-            "put_4k_warm": 0.0005,
-            "checkpoint": 0.0006,
-            "resume_task": 0.0006,
-            "discover": 0.0016,
-            "recover": 0.1062
+            "checkpoint_1": 0.0009,
+            "resume_1": 0.0007,
+            "checkpoint_10": 0.0012,
+            "resume_10": 0.0011,
+            "checkpoint_100": 0.0034,
+            "resume_100": 0.0045
           },
           "passed": true
         }
       ],
+      "passed": true,
       "median_seconds": {
         "before": {
-          "init": 0.1083,
-          "put_4k": 0.0009,
-          "get_4k": 0.0005,
-          "put_4k_warm": 0.0006,
-          "checkpoint": 0.0007,
-          "resume_task": 0.0008,
-          "discover": 0.002,
-          "recover": 0.1045
+          "checkpoint_1": 0.001,
+          "resume_1": 0.0007,
+          "checkpoint_10": 0.0024,
+          "resume_10": 0.0023,
+          "checkpoint_100": 0.0163,
+          "resume_100": 0.0173
         },
         "after": {
-          "init": 0.1064,
-          "put_4k": 0.0008,
-          "get_4k": 0.0006,
-          "put_4k_warm": 0.0005,
-          "checkpoint": 0.0006,
-          "resume_task": 0.0005,
-          "discover": 0.0016,
-          "recover": 0.1053
+          "checkpoint_1": 0.0009,
+          "resume_1": 0.0007,
+          "checkpoint_10": 0.0012,
+          "resume_10": 0.0011,
+          "checkpoint_100": 0.0034,
+          "resume_100": 0.0041
         }
-      },
-      "passed": true
+      }
     },
     "aws_s3": {
       "backend": "s3",
       "binaries": {
-        "before": "611f16b42c1151f31ff034e248cd2e4f43160d39f6f50fbf527651ce67dc81b7",
-        "after": "3bb4618a95d1c15d28593be0a78f51d39f51229c287df8169cf75a710e9c4189"
+        "before": "3bb4618a95d1c15d28593be0a78f51d39f51229c287df8169cf75a710e9c4189",
+        "after": "b799296def2c38d13762bce308a5eb18ad757df91af8c40c33ca3938985bd1e1"
       },
+      "artifact_counts": [
+        1,
+        10,
+        100
+      ],
+      "fixture_bytes": 4096,
+      "fixture_namespaces": [
+        "projects",
+        "artifacts"
+      ],
+      "fixture_connections": 8,
+      "fixture_transport": "persistent daemon IPC",
+      "measured_transport": "stdio MCP",
       "trials": [
         {
           "label": "before",
           "iteration": 1,
           "seconds": {
-            "init": 9.8968,
-            "put_4k": 0.7263,
-            "get_4k": 0.6613,
-            "put_4k_warm": 0.7491,
-            "checkpoint": 1.1443,
-            "resume_task": 1.4564,
-            "discover": 4.598,
-            "recover": 2.4138
+            "checkpoint_1": 0.9155,
+            "resume_1": 0.7607,
+            "checkpoint_10": 3.6524,
+            "resume_10": 3.4847,
+            "checkpoint_100": 32.3491,
+            "resume_100": 31.3983
           },
           "passed": true
         },
@@ -169,14 +189,12 @@
           "label": "after",
           "iteration": 1,
           "seconds": {
-            "init": 4.1709,
-            "put_4k": 0.7837,
-            "get_4k": 0.4525,
-            "put_4k_warm": 0.6835,
-            "checkpoint": 0.9117,
-            "resume_task": 0.7773,
-            "discover": 1.3857,
-            "recover": 2.2905
+            "checkpoint_1": 0.9001,
+            "resume_1": 0.7463,
+            "checkpoint_10": 1.2558,
+            "resume_10": 1.1016,
+            "checkpoint_100": 2.8709,
+            "resume_100": 2.7562
           },
           "passed": true
         },
@@ -184,14 +202,12 @@
           "label": "after",
           "iteration": 2,
           "seconds": {
-            "init": 4.1414,
-            "put_4k": 0.7714,
-            "get_4k": 0.4649,
-            "put_4k_warm": 0.6888,
-            "checkpoint": 0.9114,
-            "resume_task": 0.7686,
-            "discover": 1.7941,
-            "recover": 2.2957
+            "checkpoint_1": 0.8963,
+            "resume_1": 0.7327,
+            "checkpoint_10": 1.1904,
+            "resume_10": 1.0661,
+            "checkpoint_100": 2.9547,
+            "resume_100": 2.7714
           },
           "passed": true
         },
@@ -199,14 +215,12 @@
           "label": "before",
           "iteration": 2,
           "seconds": {
-            "init": 9.7594,
-            "put_4k": 0.7559,
-            "get_4k": 0.5964,
-            "put_4k_warm": 0.7684,
-            "checkpoint": 1.1844,
-            "resume_task": 1.4809,
-            "discover": 4.7445,
-            "recover": 2.3974
+            "checkpoint_1": 0.9,
+            "resume_1": 0.7688,
+            "checkpoint_10": 3.6133,
+            "resume_10": 3.4622,
+            "checkpoint_100": 32.0979,
+            "resume_100": 32.0843
           },
           "passed": true
         },
@@ -214,14 +228,12 @@
           "label": "before",
           "iteration": 3,
           "seconds": {
-            "init": 9.8982,
-            "put_4k": 0.7461,
-            "get_4k": 0.5896,
-            "put_4k_warm": 0.7677,
-            "checkpoint": 1.214,
-            "resume_task": 1.5746,
-            "discover": 4.6815,
-            "recover": 2.4172
+            "checkpoint_1": 0.9268,
+            "resume_1": 0.7491,
+            "checkpoint_10": 3.6429,
+            "resume_10": 3.5212,
+            "checkpoint_100": 31.7729,
+            "resume_100": 31.9471
           },
           "passed": true
         },
@@ -229,104 +241,109 @@
           "label": "after",
           "iteration": 3,
           "seconds": {
-            "init": 4.2985,
-            "put_4k": 0.7463,
-            "get_4k": 0.4591,
-            "put_4k_warm": 0.6436,
-            "checkpoint": 0.9721,
-            "resume_task": 0.7896,
-            "discover": 1.4311,
-            "recover": 2.3157
+            "checkpoint_1": 0.9155,
+            "resume_1": 0.7828,
+            "checkpoint_10": 1.2468,
+            "resume_10": 1.0825,
+            "checkpoint_100": 3.0152,
+            "resume_100": 2.7837
           },
           "passed": true
         }
       ],
+      "passed": true,
       "median_seconds": {
         "before": {
-          "init": 9.8968,
-          "put_4k": 0.7461,
-          "get_4k": 0.5964,
-          "put_4k_warm": 0.7677,
-          "checkpoint": 1.1844,
-          "resume_task": 1.4809,
-          "discover": 4.6815,
-          "recover": 2.4138
+          "checkpoint_1": 0.9155,
+          "resume_1": 0.7607,
+          "checkpoint_10": 3.6429,
+          "resume_10": 3.4847,
+          "checkpoint_100": 32.0979,
+          "resume_100": 31.9471
         },
         "after": {
-          "init": 4.1709,
-          "put_4k": 0.7714,
-          "get_4k": 0.4591,
-          "put_4k_warm": 0.6835,
-          "checkpoint": 0.9117,
-          "resume_task": 0.7773,
-          "discover": 1.4311,
-          "recover": 2.2957
+          "checkpoint_1": 0.9001,
+          "resume_1": 0.7463,
+          "checkpoint_10": 1.2468,
+          "resume_10": 1.0825,
+          "checkpoint_100": 2.9547,
+          "resume_100": 2.7714
         }
       },
-      "passed": true,
       "acceptance_and_cleanup": {
-        "date": "2026-12-18T20:15:30.772025+00:00",
+        "date": "2026-12-18T20:52:38.507872+00:00",
         "provider": "AWS S3",
         "region": "us-west-2",
-        "source_commit": "fb7efd59180fb2b3fd80529e2871c0135f4efa0a",
-        "binary_source": "optimized local release, with baseline from GitHub run 50374110631",
+        "source_commit": "091707e381dfb93dfbb6da7cfd2585e1a57d8a03",
+        "binary_source": "paired local release builds: pre-batch fb7efd5 and batched candidate",
         "checks": [
           {
             "name": "create-disposable-bucket",
             "passed": true,
-            "seconds": 1.62
+            "seconds": 1.37
           },
           {
             "name": "block-public-access",
             "passed": true,
-            "seconds": 1.02
+            "seconds": 0.97
           },
           {
             "name": "before-after-benchmark",
             "passed": true,
-            "seconds": 103.91
+            "seconds": 466.17
           },
           {
             "name": "cli-mcp-recovery-acceptance",
             "passed": true,
-            "seconds": 66.46
+            "seconds": 72.71
           },
           {
             "name": "delete-test-objects",
             "passed": true,
-            "seconds": 3.58
+            "seconds": 21.99
           },
           {
             "name": "delete-disposable-bucket",
             "passed": true,
-            "seconds": 1.22
+            "seconds": 1.17
           }
         ],
         "cleanup": true,
         "passed": true,
-        "initialization_seconds": 4.18,
+        "initialization_seconds": 4.06,
         "functional_acceptance_passed": true
       }
     },
     "cloudflare_r2": {
       "backend": "s3",
       "binaries": {
-        "before": "611f16b42c1151f31ff034e248cd2e4f43160d39f6f50fbf527651ce67dc81b7",
-        "after": "3bb4618a95d1c15d28593be0a78f51d39f51229c287df8169cf75a710e9c4189"
+        "before": "3bb4618a95d1c15d28593be0a78f51d39f51229c287df8169cf75a710e9c4189",
+        "after": "b799296def2c38d13762bce308a5eb18ad757df91af8c40c33ca3938985bd1e1"
       },
+      "artifact_counts": [
+        1,
+        10,
+        100
+      ],
+      "fixture_bytes": 4096,
+      "fixture_namespaces": [
+        "projects",
+        "artifacts"
+      ],
+      "fixture_connections": 8,
+      "fixture_transport": "persistent daemon IPC",
+      "measured_transport": "stdio MCP",
       "trials": [
         {
           "label": "before",
           "iteration": 1,
           "seconds": {
-            "init": 16.404,
-            "put_4k": 1.3496,
-            "get_4k": 0.868,
-            "put_4k_warm": 1.3028,
-            "checkpoint": 1.691,
-            "resume_task": 1.8316,
-            "discover": 5.9354,
-            "recover": 3.0224
+            "checkpoint_1": 1.2762,
+            "resume_1": 0.9845,
+            "checkpoint_10": 5.016,
+            "resume_10": 3.722,
+            "checkpoint_100": 35.8915,
+            "resume_100": 34.095
           },
           "passed": true
         },
@@ -334,14 +351,12 @@
           "label": "after",
           "iteration": 1,
           "seconds": {
-            "init": 5.6839,
-            "put_4k": 1.17,
-            "get_4k": 0.6155,
-            "put_4k_warm": 1.1555,
-            "checkpoint": 1.4626,
-            "resume_task": 1.1947,
-            "discover": 1.5008,
-            "recover": 2.4102
+            "checkpoint_1": 1.1435,
+            "resume_1": 1.4466,
+            "checkpoint_10": 1.6291,
+            "resume_10": 1.2803,
+            "checkpoint_100": 4.1468,
+            "resume_100": 3.1911
           },
           "passed": true
         },
@@ -349,14 +364,12 @@
           "label": "after",
           "iteration": 2,
           "seconds": {
-            "init": 5.7763,
-            "put_4k": 1.102,
-            "get_4k": 0.7357,
-            "put_4k_warm": 0.9273,
-            "checkpoint": 1.292,
-            "resume_task": 1.0733,
-            "discover": 1.5991,
-            "recover": 2.564
+            "checkpoint_1": 1.7157,
+            "resume_1": 0.8644,
+            "checkpoint_10": 1.5096,
+            "resume_10": 1.1507,
+            "checkpoint_100": 4.2523,
+            "resume_100": 3.2835
           },
           "passed": true
         },
@@ -364,14 +377,12 @@
           "label": "before",
           "iteration": 2,
           "seconds": {
-            "init": 14.5151,
-            "put_4k": 1.4815,
-            "get_4k": 0.8363,
-            "put_4k_warm": 1.2277,
-            "checkpoint": 1.7857,
-            "resume_task": 1.8471,
-            "discover": 5.7691,
-            "recover": 2.5615
+            "checkpoint_1": 1.0821,
+            "resume_1": 0.8506,
+            "checkpoint_10": 4.2118,
+            "resume_10": 3.6105,
+            "checkpoint_100": 37.2054,
+            "resume_100": 34.2873
           },
           "passed": true
         },
@@ -379,14 +390,12 @@
           "label": "before",
           "iteration": 3,
           "seconds": {
-            "init": 15.662,
-            "put_4k": 1.2615,
-            "get_4k": 0.7895,
-            "put_4k_warm": 1.1317,
-            "checkpoint": 1.5029,
-            "resume_task": 1.9327,
-            "discover": 5.2732,
-            "recover": 2.6303
+            "checkpoint_1": 1.1889,
+            "resume_1": 1.084,
+            "checkpoint_10": 4.3914,
+            "resume_10": 3.6744,
+            "checkpoint_100": 37.3639,
+            "resume_100": 35.8927
           },
           "passed": true
         },
@@ -394,231 +403,80 @@
           "label": "after",
           "iteration": 3,
           "seconds": {
-            "init": 5.4333,
-            "put_4k": 1.1689,
-            "get_4k": 0.684,
-            "put_4k_warm": 1.0542,
-            "checkpoint": 1.5656,
-            "resume_task": 1.0497,
-            "discover": 1.4482,
-            "recover": 2.3918
+            "checkpoint_1": 1.2221,
+            "resume_1": 0.9123,
+            "checkpoint_10": 1.8561,
+            "resume_10": 1.0982,
+            "checkpoint_100": 4.674,
+            "resume_100": 3.2844
           },
           "passed": true
         }
       ],
+      "passed": true,
       "median_seconds": {
         "before": {
-          "init": 15.662,
-          "put_4k": 1.3496,
-          "get_4k": 0.8363,
-          "put_4k_warm": 1.2277,
-          "checkpoint": 1.691,
-          "resume_task": 1.8471,
-          "discover": 5.7691,
-          "recover": 2.6303
+          "checkpoint_1": 1.1889,
+          "resume_1": 0.9845,
+          "checkpoint_10": 4.3914,
+          "resume_10": 3.6744,
+          "checkpoint_100": 37.2054,
+          "resume_100": 34.2873
         },
         "after": {
-          "init": 5.6839,
-          "put_4k": 1.1689,
-          "get_4k": 0.684,
-          "put_4k_warm": 1.0542,
-          "checkpoint": 1.4626,
-          "resume_task": 1.0733,
-          "discover": 1.5008,
-          "recover": 2.4102
+          "checkpoint_1": 1.2221,
+          "resume_1": 0.9123,
+          "checkpoint_10": 1.6291,
+          "resume_10": 1.1507,
+          "checkpoint_100": 4.2523,
+          "resume_100": 3.2835
         }
       },
-      "passed": true,
       "acceptance_and_cleanup": {
-        "date": "2026-12-18T20:15:33.079206+00:00",
+        "date": "2026-12-18T20:52:41.728787+00:00",
         "provider": "Cloudflare R2",
-        "source_commit": "fb7efd59180fb2b3fd80529e2871c0135f4efa0a",
-        "binary_source": "optimized local release, with baseline from GitHub run 50374110631",
+        "source_commit": "091707e381dfb93dfbb6da7cfd2585e1a57d8a03",
+        "binary_source": "paired local release builds: pre-batch fb7efd5 and batched candidate",
         "checks": [
           {
             "name": "create-disposable-bucket",
             "passed": true,
-            "seconds": 1.68
+            "seconds": 1.67
           },
           {
             "name": "before-after-benchmark",
             "passed": true,
-            "seconds": 142.39
+            "seconds": 525.45
           },
           {
             "name": "cli-mcp-recovery-acceptance",
             "passed": true,
-            "seconds": 84.65
+            "seconds": 79.18
           },
           {
             "name": "delete-test-objects",
             "passed": true,
-            "seconds": 3.6
+            "seconds": 21.3
           },
           {
             "name": "delete-disposable-bucket",
             "passed": true,
-            "seconds": 1.37
+            "seconds": 1.32
           }
         ],
         "cleanup": true,
         "passed": true,
-        "initialization_seconds": 5.79,
+        "initialization_seconds": 4.43,
         "functional_acceptance_passed": true
       }
     }
   },
-  "earlier_conformance_and_acceptance_runs": [
-    {
-      "date": "2026-12-18T19:40:07.337695+00:00",
-      "provider": "AWS S3",
-      "region": "us-west-2",
-      "source_commit": "481caa4d36ef8fd05db35d9dd9970bcb7453b738",
-      "checks": [
-        {
-          "name": "create-disposable-bucket",
-          "passed": true,
-          "seconds": 1.49
-        },
-        {
-          "name": "block-public-access",
-          "passed": true,
-          "seconds": 0.99
-        },
-        {
-          "name": "s3-conformance",
-          "passed": true,
-          "seconds": 388.8
-        },
-        {
-          "name": "cli-mcp-recovery-acceptance",
-          "passed": false,
-          "seconds": 12.45
-        },
-        {
-          "name": "delete-test-objects",
-          "passed": true,
-          "seconds": 17.41
-        },
-        {
-          "name": "delete-disposable-bucket",
-          "passed": true,
-          "seconds": 1.22
-        }
-      ],
-      "cleanup": true,
-      "error": "cli-mcp-recovery-acceptance failed; diagnostic output retained privately",
-      "passed": false,
-      "initialization_seconds": null,
-      "functional_acceptance_passed": false
-    },
-    {
-      "date": "2026-12-18T19:47:24.890201+00:00",
-      "provider": "Cloudflare R2",
-      "source_commit": "ebfe5b8bdeef98b849578b141edc754043036070",
-      "checks": [
-        {
-          "name": "create-disposable-bucket",
-          "passed": true,
-          "seconds": 2.09
-        },
-        {
-          "name": "s3-conformance",
-          "passed": true,
-          "seconds": 572.57
-        },
-        {
-          "name": "cli-mcp-recovery-acceptance",
-          "passed": false,
-          "seconds": 147.45
-        },
-        {
-          "name": "delete-test-objects",
-          "passed": true,
-          "seconds": 20.87
-        },
-        {
-          "name": "delete-disposable-bucket",
-          "passed": true,
-          "seconds": 1.44
-        }
-      ],
-      "cleanup": true,
-      "error": "cli-mcp-recovery-acceptance failed; diagnostic output retained privately",
-      "passed": false,
-      "initialization_seconds": 15.9,
-      "functional_acceptance_passed": true
-    },
-    {
-      "date": "2026-12-18T19:49:39.317251+00:00",
-      "provider": "AWS S3",
-      "region": "us-west-2",
-      "source_commit": "ebfe5b8bdeef98b849578b141edc754043036070",
-      "binary_source": "GitHub release run 50374110631, Linux x86_64 artifact",
-      "checks": [
-        {
-          "name": "create-disposable-bucket",
-          "passed": true,
-          "seconds": 1.25
-        },
-        {
-          "name": "block-public-access",
-          "passed": true,
-          "seconds": 0.95
-        },
-        {
-          "name": "cli-mcp-recovery-acceptance",
-          "passed": true,
-          "seconds": 102.28
-        },
-        {
-          "name": "delete-test-objects",
-          "passed": true,
-          "seconds": 2.07
-        },
-        {
-          "name": "delete-disposable-bucket",
-          "passed": true,
-          "seconds": 1.16
-        }
-      ],
-      "cleanup": true,
-      "passed": true,
-      "initialization_seconds": 9.92,
-      "functional_acceptance_passed": true
-    },
-    {
-      "date": "2026-12-18T19:52:20.709729+00:00",
-      "provider": "Cloudflare R2",
-      "source_commit": "ebfe5b8bdeef98b849578b141edc754043036070",
-      "binary_source": "GitHub release run 50374110631, Linux x86_64 artifact",
-      "checks": [
-        {
-          "name": "create-disposable-bucket",
-          "passed": true,
-          "seconds": 1.62
-        },
-        {
-          "name": "cli-mcp-recovery-acceptance",
-          "passed": false,
-          "seconds": 117.56
-        },
-        {
-          "name": "delete-test-objects",
-          "passed": true,
-          "seconds": 1.8
-        },
-        {
-          "name": "delete-disposable-bucket",
-          "passed": true,
-          "seconds": 1.4
-        }
-      ],
-      "cleanup": true,
-      "error": "cli-mcp-recovery-acceptance failed; diagnostic output retained privately",
-      "passed": false,
-      "initialization_seconds": 14.75,
-      "functional_acceptance_passed": true
-    }
-  ]
+  "correctness": {
+    "existing_concurrent_writers": "passed",
+    "delayed_head_and_real_rollback": "passed",
+    "lock_registry_reclamation": "passed",
+    "mixed_permissions_pins_missing_and_duplicates": "passed",
+    "shared_sqlite_writer": "reproduced internal error before BEGIN IMMEDIATE; passes after fix",
+    "candidate_concurrent_mcp_authentication": "original failing fixture workload passes after fix"
+  }
 }
