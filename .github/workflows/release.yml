@@ -59,6 +59,12 @@ jobs:
     permissions:
       contents: read
 
+  formal:
+    needs: preflight
+    uses: ./.github/workflows/formal.yml
+    permissions:
+      contents: read
+
   binaries:
     needs: preflight
     timeout-minutes: 60
@@ -145,7 +151,7 @@ jobs:
           retention-days: 14
 
   sign:
-    needs: [preflight, quality, binaries, wheels]
+    needs: [preflight, quality, formal, binaries, wheels]
     runs-on: ubuntu-latest
     permissions:
       contents: read

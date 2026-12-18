@@ -1,0 +1,58 @@
+name: Formal verification
+on:
+  push:
+    paths: ['formal/**', 'crates/blob-core/**', 'crates/blob-backend/**', 'crates/blob-ipc/**', 'crates/lockerd/src/service.rs', 'Cargo.toml', 'Cargo.lock', '.github/workflows/formal.yml']
+  pull_request:
+    paths: ['formal/**', 'crates/blob-core/**', 'crates/blob-backend/**', 'crates/blob-ipc/**', 'crates/lockerd/src/service.rs', 'Cargo.toml', 'Cargo.lock', '.github/workflows/formal.yml']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  conditional-writes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      JAVA_TOOL_OPTIONS: '-Xmx512m -XX:ActiveProcessorCount=1'
+      TLA_JOBS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: formal/conditional-write/trace
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Keep trace dependencies aligned with the workspace
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+          def packages(path):
+              return tomllib.loads(Path(path).read_text())['package']
+          def identity(p):
+              return p['name'], p['version'], p.get('source'), p.get('checksum')
+          known = {identity(p) for p in packages('Cargo.lock')}
+          trace = packages('formal/conditional-write/trace/Cargo.lock')
+          assert all(identity(p) in known for p in trace if p['name'] != 'conditional-write-trace'), \
+              'Refresh the trace lockfile from the audited workspace lockfile'
+          PY
+      - run: cargo fmt --manifest-path formal/conditional-write/trace/Cargo.toml --check
+      - run: cargo clippy --locked --manifest-path formal/conditional-write/trace/Cargo.toml -- -D warnings
+      - name: Trace real conditional writes
+        run: cargo run --locked --manifest-path formal/conditional-write/trace/Cargo.toml -- "$RUNNER_TEMP/conditional-write-traces"
+      - uses: jaschadub/skill-formal-proofs@77319817c724926a0095628a7acad24f5d8ab27c # 0.5.14
+        with:
+          specs: formal/conditional-write/ConditionalWrite.tla
+          faults: >-
+            formal/conditional-write/ConditionalWrite.tla:skip-version=ConditionalCommit
+            formal/conditional-write/ConditionalWrite.tla:skip-version=OneWinner
+            formal/conditional-write/ConditionalWrite.tla:skip-cas=ConditionalCommit
+            formal/conditional-write/ConditionalWrite.tla:skip-cas=OneWinner
+          traces: formal/conditional-write/ConditionalWriteTrace.tla=${{ runner.temp }}/conditional-write-traces

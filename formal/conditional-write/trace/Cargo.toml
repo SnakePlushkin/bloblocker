@@ -1,0 +1,18 @@
+[package]
+name = "conditional-write-trace"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+# Separate from the product build; it calls the actual workspace crates.
+[workspace]
+
+[dependencies]
+blob-core = { path = "../../../crates/blob-core" }
+blob-backend = { path = "../../../crates/blob-backend" }
+blob-ipc = { path = "../../../crates/blob-ipc" }
+async-trait = "=0.1.92"
+bytes = "=1.12.2"
+tokio = { version = "=1.54.2", features = ["full"] }
+tempfile = "=3.27.0"
