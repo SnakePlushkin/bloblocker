@@ -34,6 +34,28 @@ asset paths, source links, canonical URL and sitemap.
 Use Pages settings to configure a custom domain before deploying. The site makes
 no DNS changes. See GitHub's [custom workflow documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
+### blob.locker domain
+
+The Pages custom domain is `blob.locker`. At the domain's DNS provider, use:
+
+| Type | Host | Value |
+| --- | --- | --- |
+| A | `@` | `185.199.108.153` |
+| A | `@` | `185.199.109.153` |
+| A | `@` | `185.199.110.153` |
+| A | `@` | `185.199.111.153` |
+| CNAME | `www` | `tarnover.github.io` |
+
+Use Automatic TTL or 300 seconds. Replace the old apex parking/forwarding record
+(`192.64.119.134`) and the old `www` CNAME (`tarnover.com`); keep unrelated mail
+and TXT records. These are GitHub's [documented DNS values](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
+
+After DNS propagates and GitHub issues the certificate, enable **Enforce HTTPS**
+in repository **Settings → Pages**. DNS propagation and certificate availability
+can take up to 24 hours. The Actions deployment does not require a `CNAME` file.
+Run `Website` manually after changing the Pages domain so asset paths and metadata
+match the new address.
+
 To reproduce a project-site build locally:
 
 ```sh

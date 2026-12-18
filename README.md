@@ -2,7 +2,7 @@
 
 **Your agents change. Your memory stays.**
 
-[Website](https://tarnover.github.io/bloblocker/) · [GitHub source](https://github.com/tarnover/bloblocker)
+[Website](https://blob.locker/) · [GitHub source](https://github.com/tarnover/bloblocker)
 
 Encrypted portable storage and task checkpoints for MCP agents. Rust CLI and local daemon, five MCP tools, S3-compatible or local storage, and a Python SDK. Apache-2.0.
 
