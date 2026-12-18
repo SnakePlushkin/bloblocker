@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Render the static site for GitHub project Pages or a custom domain. No dependencies."""
+import argparse
+import html
+from pathlib import Path
+import re
+import shutil
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def https_url(value):
+    parsed = urlsplit(value)
+    if (parsed.scheme != 'https' or not parsed.netloc or parsed.username or parsed.password
+            or parsed.query or parsed.fragment or not re.fullmatch(r'[A-Za-z0-9./:_-]+', value)):
+        raise argparse.ArgumentTypeError('Use an HTTPS URL without credentials, a query, or a fragment')
+    return value.rstrip('/')
+
+
+def build(output, repository, site_url, base_path):
+    source = ROOT / 'site'
+    if output.resolve().is_relative_to(source.resolve()) or source.resolve().is_relative_to(output.resolve()):
+        raise ValueError('Output must not contain or replace the source directory')
+    if output.exists() and any(output.iterdir()):
+        raise ValueError('Output must be empty; choose a new directory or remove the previous generated output')
+    if not re.fullmatch(r'/(?:[A-Za-z0-9._-]+/)*', base_path):
+        raise ValueError('Base path must start and end with /, using simple path segments')
+    if any(part in ('.', '..') for part in base_path.split('/')):
+        raise ValueError('Base path cannot contain dot segments')
+    if site_url and urlsplit(site_url).path.rstrip('/') != base_path.rstrip('/'):
+        raise ValueError('Site URL path must match the base path')
+    values = {
+        'REPO_URL': html.escape(repository, quote=True),
+        'CLONE_URL': html.escape(repository + '.git', quote=True),
+        'DOCS_BASE': html.escape(repository + '/blob/main', quote=True),
+        'BASE_PATH': html.escape(base_path, quote=True),
+        'SOCIAL_URL': html.escape(site_url + '/images/social.png' if site_url else base_path + 'images/social.png', quote=True),
+        'CANONICAL': '<link rel="canonical" href="' + html.escape(site_url + '/', quote=True) + '">' if site_url else '',
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    for path in source.iterdir():
+        if path.is_dir():
+            shutil.copytree(path, output / path.name)
+        elif path.suffix == '.html':
+            content = path.read_text()
+            for name, value in values.items():
+                content = content.replace('{{' + name + '}}', value)
+            if re.search(r'\{\{[^}]+\}\}', content):
+                raise ValueError(f'Unresolved template value in {path.name}')
+            (output / path.name).write_text(content)
+        elif path.name != 'README.md':
+            shutil.copy2(path, output / path.name)
+    if site_url:
+        (output / 'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: ' + site_url + '/sitemap.xml\n')
+        (output / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'
+            + html.escape(site_url + '/') + '</loc></url></urlset>\n')
+    print(f'Static site ready: {output}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, default=ROOT / 'dist/site')
+    parser.add_argument('--repository-url', type=https_url, default='https://github.com/tarnover/bloblocker')
+    parser.add_argument('--site-url', type=https_url)
+    parser.add_argument('--base-path', default=None)
+    args = parser.parse_args()
+    base = args.base_path or (urlsplit(args.site_url).path.rstrip('/') + '/' if args.site_url else '/')
+    try:
+        build(args.output, args.repository_url, args.site_url or '', base)
+    except ValueError as error:
+        parser.error(str(error))

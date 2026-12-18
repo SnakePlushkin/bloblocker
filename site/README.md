@@ -1,0 +1,61 @@
+# blob.locker website
+
+The marketing site lives alongside the client in `site/`. It uses the supplied
+Blob logo and reference design, self-hosted Outfit and JetBrains Mono fonts,
+and plain HTML, CSS and JavaScript. Font licenses are included in `fonts/`.
+There are no npm dependencies, analytics, remote font requests or signup backend.
+
+## Preview
+
+From the repository root:
+
+```sh
+python3 scripts/build-site.py
+python3 scripts/check-site.py dist/site
+python3 -m http.server 4173 --bind 127.0.0.1 --directory dist/site
+```
+
+Open `http://127.0.0.1:4173`. After editing the source, remove only the generated
+`dist/site/` directory and rebuild. The builder refuses to overwrite a nonempty
+directory. Do not serve `site/` directly: the small Python build fills repository
+links, canonical/share URLs and the 404 page's base path.
+
+## GitHub Pages
+
+Destination: <https://github.com/tarnover/bloblocker>.
+
+In the repository's **Settings → Pages**, select **GitHub Actions** as the source.
+The `Website` workflow builds and checks the site on pull requests, and deploys
+changes on `main`. It uploads only the generated website, not the rest of the repo.
+It can also be run manually. GitHub supplies the repository and Pages URL, so
+project sites such as `/bloblocker/` and configured custom domains use the correct
+asset paths, source links, canonical URL and sitemap.
+
+Use Pages settings to configure a custom domain before deploying. The site makes
+no DNS changes. See GitHub's [custom workflow documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+
+To reproduce a project-site build locally:
+
+```sh
+python3 scripts/build-site.py --output /tmp/blob-site-preview \
+  --site-url https://tarnover.github.io/bloblocker
+python3 scripts/check-site.py /tmp/blob-site-preview
+```
+
+## Behavior and content
+
+- Light/dark/system choice is stored only in the visitor's local storage.
+- The handoff walkthrough is illustrative, with keyboard-accessible tabs. It does
+  not invoke models, connect to a real locker, or transmit data.
+- Copy buttons use the clipboard API, falling back to selecting the commands if
+  clipboard access is denied. Setup is split into separate steps so recovery
+  prompts can be completed before client registration.
+- FAQ answers use native disclosure controls. Core content and links work without
+  JavaScript. Reduced-motion preferences are respected.
+- Product claims follow `QUICKSTART.md`, `spec/STORAGE.md`, and
+  `spec/VERIFICATION.md`. Update the site when supported platforms or release
+  status change. Do not replace pre-release limitations with unverified claims.
+
+The original logo files are preserved as `images/logo.png` (transparent) and
+`images/logo-white.png`. The supplied reference also provides the mascot, social
+image, favicons, and font files. No image-generation service was used.

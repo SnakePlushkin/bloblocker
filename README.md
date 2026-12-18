@@ -2,6 +2,8 @@
 
 **Your agents change. Your memory stays.**
 
+[Website](https://tarnover.github.io/bloblocker/) · [GitHub source](https://github.com/tarnover/bloblocker)
+
 Encrypted portable storage and task checkpoints for MCP agents. Rust CLI and local daemon, five MCP tools, S3-compatible or local storage, and a Python SDK. Apache-2.0.
 
 Start with [the quickstart](QUICKSTART.md): install, connect an agent with the bundled Blob skill, and try a handoff. Local storage is the default; S3-compatible storage is the only remote backend. See the [tested-provider matrix](spec/STORAGE.md) before choosing a service.
@@ -76,6 +78,8 @@ ck = lk.resume('auth-review')
 The CLI must be installed and on `PATH` (or set `BLOB_BINARY`) for SDK daemon auto-start. Type stubs and typed errors are included.
 
 ## Verification
+
+The static website lives in [`site/`](site/README.md) and deploys through GitHub Pages. Its local build and preview instructions are in the site README.
 
 ```sh
 cargo fmt --all --check
