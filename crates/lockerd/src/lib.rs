@@ -134,10 +134,55 @@ async fn serve(stream: UnixStream, state: Arc<State>) -> Result<()> {
     .await?;
     let mut check = tokio::time::interval(std::time::Duration::from_millis(250));
     loop {
-        tokio::select! {_=check.tick()=>{if !state.tokens.valid(&who.id)?{break}},frame=blob_client::read_frame(&mut stream)=>{let Some(frame)=frame?else{break};let request:Request=serde_json::from_value(frame).map_err(|_|Error::invalid("Invalid request"))?;if !state.tokens.valid(&who.id)?{send(&mut stream,request.id,Err(Error::new("forbidden","Token revoked or expired"))).await?;break}let result=if request.jsonrpc!="2.0"{Err(Error::invalid("Expected JSON-RPC 2.0"))}else{state.dispatch(&who,&request.method,request.params).await};audit(&who,&request.method,&result)?;let stopping=request.method=="admin.stop"&&result.is_ok();send(&mut stream,request.id,result).await?;if stopping{state.stop.notify_one();break}}}
+        let Some(frame) =
+            authenticated_frame(&mut stream, &state.tokens, &who.id, &mut check).await?
+        else {
+            break;
+        };
+        let request: Request =
+            serde_json::from_value(frame).map_err(|_| Error::invalid("Invalid request"))?;
+        if !state.tokens.valid(&who.id)? {
+            send(
+                &mut stream,
+                request.id,
+                Err(Error::new("forbidden", "Token revoked or expired")),
+            )
+            .await?;
+            break;
+        }
+        let result = if request.jsonrpc != "2.0" {
+            Err(Error::invalid("Expected JSON-RPC 2.0"))
+        } else {
+            state.dispatch(&who, &request.method, request.params).await
+        };
+        audit(&who, &request.method, &result)?;
+        let stopping = request.method == "admin.stop" && result.is_ok();
+        send(&mut stream, request.id, result).await?;
+        if stopping {
+            state.stop.notify_one();
+            break;
+        }
     }
     Ok(())
 }
+async fn authenticated_frame<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+    tokens: &auth::Tokens,
+    id: &str,
+    check: &mut tokio::time::Interval,
+) -> Result<Option<Value>> {
+    // read_frame owns its partial buffer. Keep that future alive across timer
+    // ticks, otherwise selecting the timer can silently discard consumed bytes.
+    let frame = blob_client::read_frame(reader);
+    tokio::pin!(frame);
+    loop {
+        tokio::select! {
+            value = &mut frame => return value,
+            _ = check.tick() => if !tokens.valid(id)? { return Ok(None); },
+        }
+    }
+}
+
 fn audit(who: &auth::Identity, method: &str, result: &Result<Value>) -> Result<()> {
     let op = match method {
         "obj.put" | "obj.get" | "obj.list" | "obj.stat" | "obj.versions" | "obj.restore"
@@ -189,4 +234,78 @@ pub async fn start() -> Result<()> {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     Err(Error::new("daemon_unavailable", "Daemon could not start"))
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    use std::{path::Path, time::Duration};
+
+    #[tokio::test]
+    async fn timer_checks_preserve_fragmented_messages() {
+        let tokens = auth::Tokens::open(Path::new(":memory:")).unwrap();
+        let (_, identity) = tokens
+            .create(
+                "reader",
+                vec![auth::Scope::parse("**:r").unwrap()],
+                None,
+                false,
+            )
+            .unwrap();
+        let (mut writer, reader) = tokio::io::duplex(16);
+        let mut reader = BufReader::new(reader);
+        let mut check = tokio::time::interval(Duration::from_millis(1));
+        let sender = async {
+            writer.write_all(b"{\"value\":").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            writer.write_all(b"7}\n{\"value\":8}\n").await.unwrap();
+        };
+        let receiver = async {
+            assert_eq!(
+                authenticated_frame(&mut reader, &tokens, &identity.id, &mut check)
+                    .await
+                    .unwrap(),
+                Some(json!({"value":7}))
+            );
+            assert_eq!(
+                authenticated_frame(&mut reader, &tokens, &identity.id, &mut check)
+                    .await
+                    .unwrap(),
+                Some(json!({"value":8}))
+            );
+        };
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(sender, receiver);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn revocation_interrupts_an_incomplete_message() {
+        let tokens = auth::Tokens::open(Path::new(":memory:")).unwrap();
+        let (_, identity) = tokens
+            .create(
+                "reader",
+                vec![auth::Scope::parse("**:r").unwrap()],
+                None,
+                false,
+            )
+            .unwrap();
+        let (mut writer, reader) = tokio::io::duplex(16);
+        let mut reader = BufReader::new(reader);
+        writer.write_all(b"{\"value\":").await.unwrap();
+        let mut check = tokio::time::interval(Duration::from_millis(1));
+        let revoke = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            tokens.revoke("reader").unwrap();
+        };
+        let receive = authenticated_frame(&mut reader, &tokens, &identity.id, &mut check);
+        let (_, result) = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(revoke, receive)
+        })
+        .await
+        .unwrap();
+        assert!(result.unwrap().is_none());
+    }
 }

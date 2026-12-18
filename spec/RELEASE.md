@@ -8,6 +8,12 @@ MCP registration writes `BLOB_HOME` as a string for every client. Re-running `bl
 
 Recovery phrases wrap into aligned, bordered rows that fit the terminal, up to 60 columns wide. Word order and JSON output are preserved.
 
-Linux x86_64 has runtime validation. Linux ARM64 and the macOS SDK artifacts are cross-built candidates awaiting native execution; macOS CLI archives are not yet available. Native macOS/ARM64 checks and the two-person five-minute usability trial still require their respective machines and participants. Windows runtime coverage remains optional. See `spec/VERIFICATION.md` for the exact executed checks and supported artifact targets.
+Agent skills can be installed with `blob connect claude-code --skill` or `blob connect codex --skill`. Checkpoints pin artifact references to the saved revision, so later edits do not silently change the evidence for a handoff.
+
+Remote initialization batches the default namespace keys and publishes their index conditionally. Reads overlap independent metadata requests, checkpoint discovery scans up to eight namespaces concurrently, and named resumes reuse the authenticated head that selected the checkpoint content. Fresh policy checks and rollback detection remain in place. Interrupted setup retains a recoverable empty index. The IPC reader also preserves partial messages across token checks, preventing sporadic disconnects during binary transfers.
+
+The GitHub release workflow builds and exercises CLI archives on Linux and macOS, for both x86_64 and ARM64. It also builds Linux, macOS universal2 and Windows Python wheels. Quality checks must pass before the workflow signs the complete checksum manifest using Cosign and GitHub's identity provider. Version tags create a draft release for review. The signed installer verifies the exact version-tag identity, manifest and archive before replacing an installed binary. See [signature verification and installation](SIGNED-RELEASES.md).
+
+Native macOS Keychain checks and the two-person five-minute usability trial remain separate acceptance gates. Windows has a Python IPC client, not a Blob daemon. See [verification](VERIFICATION.md) for executed results, measured limits and outstanding gates; a successful build is not a completed human usability trial.
 
 Private vulnerability reports: security@thirdkey.ai.

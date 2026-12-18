@@ -19,6 +19,7 @@ serde_json.workspace = true
 bytes.workspace = true
 time.workspace = true
 fundu.workspace = true
+futures-util.workspace = true
 rusqlite.workspace = true
 base64.workspace = true
 hex.workspace = true
@@ -27,6 +28,7 @@ zeroize.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 proptest.workspace = true
+async-trait.workspace = true
 
 [package.metadata.dist]
 dist = false

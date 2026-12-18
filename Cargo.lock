@@ -688,6 +688,7 @@ dependencies = [
 name = "blob-core"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "blob-backend",
  "blob-crypto",
@@ -695,6 +696,7 @@ dependencies = [
  "blob-ipc",
  "bytes",
  "fundu",
+ "futures-util",
  "hex",
  "proptest",
  "rusqlite",
@@ -2051,6 +2053,7 @@ dependencies = [
  "blob-ipc",
  "dbus-secret-service-keyring-store",
  "directories",
+ "futures-util",
  "hex",
  "keyring-core",
  "proptest",

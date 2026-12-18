@@ -54,7 +54,8 @@ def main():
   clients=[];homes=[env]
   try:
    s3=os.environ.get('BLOB_TEST_S3_BUCKET');backend_args=['--backend','s3','--bucket',s3,'--prefix','e2e-'+root.name,'--endpoint',os.environ['AWS_ENDPOINT_URL']] if s3 else []
-   started=time.monotonic();init=cli('init','--yes','--insecure-file-key',*backend_args);assert time.monotonic()-started<10
+   started=time.monotonic();init=cli('init','--yes','--insecure-file-key',*backend_args);init_seconds=time.monotonic()-started
+   print(f'Initialization: {init_seconds:.2f} seconds (acceptance limit: 10 seconds)',flush=True)
    assert len(init['recovery_phrase'].split())==24
    assert cli('phrase','show',input='show my phrase\n')['phrase']==init['recovery_phrase']
    cli('init','--yes','--insecure-file-key',code=2)
@@ -184,6 +185,8 @@ def main():
    logs.extend([(home/'audit.log').read_bytes(),proc.stderr.encode()])
    for log in logs:assert_no_plaintext(log,[*needles,a.encode(),b.encode()],'log output')
    print('PASS: CLI lifecycle, scoped tokens, five MCP tools, cross-agent resume, ranges/truncation, file boundaries, import/export, recovery, revocation, ciphertext canary')
+   # Finish functional checks even if a remote provider misses the latency gate.
+   assert init_seconds<10,f'Initialization took {init_seconds:.2f}s; required under 10s'
   finally:
    for c in clients:c.close()
    for e in homes:subprocess.run([BINARY,'daemon','stop','--json'],env=e,capture_output=True,timeout=10)

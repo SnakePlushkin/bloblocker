@@ -118,7 +118,7 @@ jobs:
             target: x86_64
           - os: ubuntu-24.04-arm
             target: aarch64
-          - os: macos-latest
+          - os: macos-15-intel
             target: universal2-apple-darwin
           - os: windows-latest
             target: x86_64

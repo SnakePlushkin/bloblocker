@@ -636,25 +636,31 @@ async fn init(args: Init, json_output: bool) -> Result<Value> {
         ))
     };
     let phrase = blob_crypto::phrase(&master).map_err(|_| Error::internal())?;
-    if args.recover {
-        blob_core::Engine::open(backend.clone(), &master, std::path::Path::new(":memory:"))
+    let recovered_id = if args.recover {
+        Some(
+            blob_core::Engine::open(backend.clone(), &master, std::path::Path::new(":memory:"))
+                .await
+                .map_err(|_| {
+                    Error::new(
+                        "integrity_error",
+                        "Recovery phrase does not match this locker, or backend is invalid",
+                    )
+                })?
+                .locker_id,
+        )
+    } else {
+        if backend
+            .get("locker.json")
             .await
-            .map_err(|_| {
-                Error::new(
-                    "integrity_error",
-                    "Recovery phrase does not match this locker, or backend is invalid",
-                )
-            })?;
-    } else if backend
-        .get("locker.json")
-        .await
-        .map_err(blob_core::backend_error)?
-        .is_some()
-    {
-        return Err(Error::invalid(
-            "Backend already contains a locker; use --recover",
-        ));
-    }
+            .map_err(blob_core::backend_error)?
+            .is_some()
+        {
+            return Err(Error::invalid(
+                "Backend already contains a locker; use --recover",
+            ));
+        }
+        None
+    };
     if !json_output && !args.recover {
         recovery::show(phrase.as_str()).map_err(|_| Error::internal())?;
     }
@@ -679,10 +685,8 @@ async fn init(args: Init, json_output: bool) -> Result<Value> {
     }
     blob_backend::private_dir(&home).map_err(|_| Error::internal())?;
     // Save the master before creating backend objects, so a later setup failure remains recoverable.
-    let id = if args.recover {
-        let e = blob_core::Engine::open(backend.clone(), &master, std::path::Path::new(":memory:"))
-            .await?;
-        hex::encode(e.locker_id)
+    let id = if let Some(id) = recovered_id {
+        hex::encode(id)
     } else {
         hex::encode(
             blob_crypto::random::<16>(&mut blob_crypto::OsEntropy)

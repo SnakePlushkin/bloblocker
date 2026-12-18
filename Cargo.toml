@@ -48,6 +48,7 @@ async-trait = { version = "=0.1.92" }
 bytes = { version = "=1.12.2" }
 ciborium = { version = "=0.2.2" }
 fundu = { version = "=2.1.1", default-features = false, features = ["custom"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 data-encoding = { version = "=2.11.1" }
 keyring = { package = "keyring-core", version = "=1.1.0" }
 yaml_serde = { version = "=0.10.7" }

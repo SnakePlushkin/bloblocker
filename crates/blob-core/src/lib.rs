@@ -3,6 +3,7 @@ use blob_backend::{Backend, ETag, PutMode};
 use blob_crypto::{self as c, Account, OsEntropy, Secret};
 use blob_format::{self as f, Entry, Head, Index, Location, Meta, Namespace, NamespaceConfig};
 use blob_ipc::{Error, Result};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -289,13 +290,17 @@ impl Engine {
             )
             .await
             .map_err(backend_error)?;
-        let b = f::record(4, &id, &account.index, &Index::default(), &mut OsEntropy)
+        // Keep a recoverable empty index if initialization is interrupted. The
+        // final CAS must not overwrite changes from a concurrent recovery.
+        let empty = f::record(4, &id, &account.index, &Index::default(), &mut OsEntropy)
             .map_err(format_error)?;
-        backend
-            .put("index/namespaces", b.into(), PutMode::IfAbsent)
+        let index_tag = backend
+            .put("index/namespaces", empty.into(), PutMode::IfAbsent)
             .await
             .map_err(backend_error)?;
-        let e = Self::open(backend, master, cache).await?;
+        // Prepare independent keyrings, then publish all default namespaces once.
+        let mut index = Index::default();
+        let mut keyrings = Vec::new();
         for path in [
             "memory/preferences",
             "memory/decisions",
@@ -307,14 +312,47 @@ impl Engine {
             "artifacts",
             "temporary",
         ] {
-            e.namespace(path, true).await?;
+            let ns = account.ns_id(path);
+            let nsk = Secret::new(c::random(&mut OsEntropy).map_err(crypto_error)?);
+            let bytes =
+                f::keyring(&account, &id, &ns, &nsk, &mut OsEntropy).map_err(format_error)?;
+            keyrings.push((format!("ns/{}/keyring", c::b32(&ns)), bytes));
+            index.namespaces.insert(
+                path.into(),
+                Namespace {
+                    ns_id: ns.to_vec(),
+                    created_at: now(),
+                    config: NamespaceConfig {
+                        default_ttl: (path == "temporary").then(|| "7d".into()),
+                        ..Default::default()
+                    },
+                },
+            );
         }
-        let cfg = NamespaceConfig {
-            default_ttl: Some("7d".into()),
-            ..Default::default()
-        };
-        e.configure("temporary", cfg).await?;
-        Ok(e)
+        stream::iter(keyrings)
+            .map(|(key, bytes)| {
+                let backend = &backend;
+                async move {
+                    backend
+                        .put(&key, bytes.into(), PutMode::IfAbsent)
+                        .await
+                        .map_err(backend_error)
+                }
+            })
+            .buffer_unordered(8)
+            .try_collect::<Vec<_>>()
+            .await?;
+        let bytes =
+            f::record(4, &id, &account.index, &index, &mut OsEntropy).map_err(format_error)?;
+        backend
+            .put(
+                "index/namespaces",
+                bytes.into(),
+                PutMode::IfMatch(index_tag),
+            )
+            .await
+            .map_err(backend_error)?;
+        Self::from_account(backend, account, id, cache)
     }
     pub async fn open(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
         let (b, _) = backend
@@ -325,6 +363,14 @@ impl Engine {
         let locker: f::Locker = serde_json::from_slice(&b).map_err(|_| Error::integrity())?;
         let account = Account::new(master);
         let id = locker.verify(&account).map_err(format_error)?;
+        Self::from_account(backend, account, id, cache)
+    }
+    fn from_account(
+        backend: Arc<dyn Backend>,
+        account: Account,
+        id: [u8; 16],
+        cache: &Path,
+    ) -> Result<Self> {
         let db = Connection::open(cache).map_err(|_| Error::internal())?;
         db.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| Error::internal())?;
@@ -357,7 +403,11 @@ impl Engine {
         namespace_valid(path)?;
         let ns = self.account.ns_id(path);
         let key = format!("ns/{}/keyring", c::b32(&ns));
-        let (mut index, mut tag) = self.index().await?;
+        // Both addresses are already known. Still fetch and authenticate the
+        // current index and keyring on every operation; never cache stale policy.
+        let ((mut index, mut tag), mut keyring) = tokio::try_join!(self.index(), async {
+            self.backend.get(&key).await.map_err(backend_error)
+        })?;
         if !index.namespaces.contains_key(path) {
             if !create {
                 return Err(Error::new("not_found", "Namespace not found"));
@@ -406,17 +456,25 @@ impl Engine {
             if !saved {
                 return Err(Error::conflict(0));
             }
+            // A competing creator may have won the keyring's conditional write.
+            keyring = self.backend.get(&key).await.map_err(backend_error)?;
         }
         let config = index.namespaces.get(path).ok_or_else(Error::integrity)?;
         if config.ns_id != ns {
             return Err(Error::integrity());
         }
-        let (b, _) = self
-            .backend
-            .get(&key)
-            .await
-            .map_err(backend_error)?
-            .ok_or_else(Error::integrity)?;
+        // The speculative read can precede a concurrent creator's keyring PUT
+        // while the index read observes its later publication. Retry a miss
+        // after observing the index, preserving the original read ordering.
+        let (b, _) = match keyring {
+            Some(value) => value,
+            None => self
+                .backend
+                .get(&key)
+                .await
+                .map_err(backend_error)?
+                .ok_or_else(Error::integrity)?,
+        };
         let nsk = f::read_keyring(&self.account, &self.locker_id, &ns, &b).map_err(format_error)?;
         Ok(NsKeys {
             ns,
@@ -712,6 +770,15 @@ impl Engine {
         include_deleted: bool,
         range: Option<std::ops::Range<u64>>,
     ) -> Result<Object> {
+        Ok(self.get_with_head(r, include_deleted, range).await?.0)
+    }
+    /// Return content and the same authenticated head used to select its version.
+    pub async fn get_with_head(
+        &self,
+        r: &ObjectRef,
+        include_deleted: bool,
+        range: Option<std::ops::Range<u64>>,
+    ) -> Result<(Object, Head)> {
         let keys = self.namespace(&r.namespace, false).await?;
         let obj = Self::object_id(&keys, r)?;
         let (h, _) = self
@@ -820,16 +887,19 @@ impl Engine {
             }
             reader.all(&b).map_err(format_error)?
         };
-        Ok(Object {
-            uri: format!(
-                "blob://{}/blb_{}@{}",
-                r.namespace,
-                c::b32(&obj),
-                entry.version
-            ),
-            entry: entry.clone(),
-            content,
-        })
+        Ok((
+            Object {
+                uri: format!(
+                    "blob://{}/blb_{}@{}",
+                    r.namespace,
+                    c::b32(&obj),
+                    entry.version
+                ),
+                entry: entry.clone(),
+                content,
+            },
+            h,
+        ))
     }
     pub async fn list(&self, ns: &str, include_deleted: bool) -> Result<Vec<(String, Head)>> {
         let keys = self.namespace(ns, false).await?;

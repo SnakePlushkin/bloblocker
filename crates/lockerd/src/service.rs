@@ -5,6 +5,7 @@ use crate::{
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use blob_core::{Object, ObjectRef, PutOptions};
 use blob_ipc::{Error, Result};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use serde_json::{Value, json};
 pub fn string<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
     v.get(k)
@@ -502,13 +503,12 @@ impl State {
             who.require(ns, 'r')?;
             let mut r = ObjectRef::named(ns, task);
             r.version = p["version"].as_u64();
-            let object = self.engine.get(&r, false, None).await?;
+            let (object, head) = self.engine.get_with_head(&r, false, None).await?;
             if object.entry.meta.content_type != "application/vnd.blob.checkpoint+json" {
                 return Err(Error::invalid("Object is not a checkpoint"));
             }
             let checkpoint: Value =
                 serde_json::from_slice(&object.content).map_err(|_| Error::integrity())?;
-            let (_, head) = self.engine.stat(&r, false).await?;
             let history=head.versions.iter().map(|e|json!({"version":e.version,"written_by":e.meta.written_by,"created_at":e.meta.created_at,"status":e.meta.tags.iter().find_map(|s|s.strip_prefix("status:"))})).collect::<Vec<_>>();
             let mut artifacts = vec![];
             if let Some(aa) = checkpoint["artifacts"].as_array() {
@@ -550,10 +550,22 @@ impl State {
             return Err(Error::invalid("limit must be 1–50"));
         }
         let mut candidates = vec![];
-        for ns in self.engine.namespaces().await?.keys().filter(|n| {
-            who.allows(n, 'r') && p["namespace"].as_str().is_none_or(|f| n.as_str() == f)
-        }) {
-            for (uri, h) in self.engine.list(ns, false).await? {
+        let namespaces = self.engine.namespaces().await?;
+        let names = namespaces
+            .keys()
+            .filter(|n| {
+                who.allows(n, 'r') && p["namespace"].as_str().is_none_or(|f| n.as_str() == f)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let engine = &self.engine;
+        let listings = stream::iter(names)
+            .map(|ns| async move { engine.list(&ns, false).await })
+            .buffered(8)
+            .try_collect::<Vec<_>>()
+            .await?;
+        for listing in listings {
+            for (uri, h) in listing {
                 if h.current.meta.content_type == "application/vnd.blob.checkpoint+json"
                     && (boolean(p, "include_done")
                         || !h.current.meta.tags.contains(&"status:done".into()))
