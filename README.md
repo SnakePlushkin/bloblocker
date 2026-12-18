@@ -111,3 +111,9 @@ scripts/install.sh dist/blob-x86_64-unknown-linux-gnu.tar.gz
 The installer checks the SHA-256 sidecar before running or copying the binary. `scripts/install-release.sh VERSION` downloads a versioned archive from the existing Forgejo host after publication. Private downloads need a release read token. Forgejo native build and draft publication instructions are in [release acceptance](spec/ACCEPTANCE.md); GitHub workflows also cover Linux, macOS and Windows wheel builds. The Windows SDK contains the named-pipe IPC client; a native Windows daemon is still deferred.
 
 `cargo deny check` and `cargo audit` pass after replacing the unmaintained dependency chains. See `DECISIONS.md` for the migration and verification evidence.
+
+## License
+
+Copyright 2026 Tarnover, LLC. Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).
+
+Bundled website fonts retain their included SIL Open Font License notices.
