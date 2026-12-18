@@ -106,3 +106,29 @@ manifest and an incorrect identity using Cosign itself.
 
 References: [Sigstore blob signing](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/)
 and [signature verification](https://docs.sigstore.dev/cosign/verifying/verify/).
+
+## Executed validation — 2026-12-18
+
+[Run 50379328942](https://github.com/tarnover/bloblocker/actions/runs/50379328942)
+passes at `fb7efd59180fb2b3fd80529e2871c0135f4efa0a`. All four native CLI archives
+pass installation and CLI/MCP/recovery acceptance. All four wheels build and
+import on their builder platforms (the universal2 wheel imports on Intel macOS).
+The full quality suite and actual MinIO/RustFS checks pass before signing.
+
+Cosign 3.1.5 signs and verifies the checksum manifest. The job rejects both a
+modified manifest and an incorrect workflow identity using real signature
+verification. The `signed-release` artifact was then downloaded independently;
+local Cosign verification passed with the exact main-branch workflow identity
+and GitHub Actions issuer, and all 15 manifest entries passed SHA-256 checks.
+The verified `release.json` names the source commit and run above.
+
+SHA-256 of the verified `SHA256SUMS` file:
+
+```text
+3c8fffddeda9e0a2bf6e9c84c27dcf9f1562cffda1e6a187110a8550a5875ba0
+```
+
+This was a manual validation run. No tag or public release was created. A tagged
+candidate will have its own signature identity and must pass the workflow again.
+The remaining macOS Keychain and independent human acceptance checks are tracked
+in [verification](VERIFICATION.md).

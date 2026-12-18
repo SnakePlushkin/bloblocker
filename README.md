@@ -43,7 +43,7 @@ blob connect claude-code --skill
 blob connect codex --skill
 ```
 
-From an extracted archive, use its bundled `scripts/install.sh` and pass the downloaded archive path. Linux archives target glibc 2.28 or newer. The [release verification record](spec/VERIFICATION.md) in the source repository lists built and tested platforms; macOS native validation and publication are still pending.
+From an extracted archive, use its bundled `scripts/install.sh` and pass the downloaded archive path. Linux archives target glibc 2.28 or newer. Native CLI acceptance passes on Linux and macOS, on both x86_64 and ARM64. The [release verification record](spec/VERIFICATION.md) lists artifact checks and remaining gates, including macOS Keychain and release publication.
 
 ## Run from source
 

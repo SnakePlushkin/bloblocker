@@ -1,6 +1,6 @@
 # MVP verification — updated 2026-12-18
 
-Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP environment correction below are on `main`. Rust 1.100.1 on Linux x86_64. These are executed checks, not a claim that all M0–M8 release gates are complete.
+Current performance/native release checkpoint: `fb7efd5`; initial runtime checkpoint: `c62e3d0`. Local checks use Rust 1.100.1 on Linux x86_64. The dated follow-ups below preserve earlier results and distinguish them from current checks. These are executed checks, not a claim that all M0–M8 release gates are complete.
 
 | Check | Result |
 |---|---|
@@ -24,6 +24,7 @@ Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP en
 | Linux release ELF dependencies | Both architectures require glibc no newer than 2.28; libc/libm/pthread/dl are the only system libraries required |
 | Release tools | Fourteen tests pass: offline/HTTPS installs, checksum failures, interrupted-copy preservation, active-daemon upgrades, upload ordering, draft retention, dirty-tree/overwrite refusal and manifest validation |
 | Remote workflows | Forgejo CI run 10 and native Linux release run 9 pass; runner preflight run 11 passes |
+| Signed GitHub validation | Run 50379328942 passes at `fb7efd5`: native CLI acceptance on four targets, four wheel builds/imports, real Cosign signing and negative checks; downloaded signature and all 15 payload hashes independently verified |
 | Initial Windows MSVC SDK cross-check | Pass at initial implementation; no Windows daemon or runtime validation |
 | cargo-dist 0.34.0 plan | Pass, 11 planned artifacts; Forgejo installers/publication use the supplied scripts |
 
@@ -31,16 +32,17 @@ The two default-ignored Rust entries are the separately executed S3 test and a p
 
 ## Built artifacts
 
-Artifacts live in ignored `dist/`. Exact archive/wheel hashes are recorded separately in `spec/RELEASE-CHECKSUMS.txt` in the source repository and `dist/SHA256SUMS` alongside the artifacts. Every CLI archive also has its own checksum sidecar. The archives contain the CLI, licenses, documentation, installers and sample app.
+The table below describes GitHub validation run [50379328942](https://github.com/tarnover/bloblocker/actions/runs/50379328942) at `fb7efd5`. Its release manifest records the exact artifact hashes. Older local artifacts live in ignored `dist/`; `spec/RELEASE-CHECKSUMS.txt` records the earlier private Forgejo candidate and is not the manifest for this GitHub build. Every CLI archive also has its own checksum sidecar. The archives contain the CLI, licenses, documentation, installers and sample app.
 
 | Artifact | Build / runtime status |
 |---|---|
-| `blob-x86_64-unknown-linux-gnu.tar.gz` | Built with glibc 2.28 baseline; installed runtime tests pass |
-| `blob-aarch64-unknown-linux-gnu.tar.gz` | Cross-built with glibc 2.28 baseline; native runtime pending |
-| `blob_locker-0.1.0-cp39-abi3-manylinux_2_28_x86_64.whl` | Built, installed, imported and SDK tests pass |
-| `blob_locker-0.1.0-cp39-abi3-manylinux_2_28_aarch64.whl` | Cross-built; native runtime pending |
-| `blob_locker-0.1.0-cp39-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl` | Cross-built; native runtime pending; linker emitted an SDK-discovery warning |
-| macOS CLI archives / Windows x86_64 wheel | Native build jobs provided; artifacts not built here |
+| Linux x86_64 CLI archive | glibc 2.28 baseline; native installation and complete CLI/MCP/recovery acceptance pass |
+| Linux ARM64 CLI archive | glibc 2.28 baseline; native installation and complete CLI/MCP/recovery acceptance pass |
+| macOS x86_64 CLI archive | Native build, installation and complete CLI/MCP/recovery acceptance pass |
+| macOS ARM64 CLI archive | Native build, installation and complete CLI/MCP/recovery acceptance pass |
+| Linux x86_64 / ARM64 Python wheels | Both build and import on their native runners; Linux x86_64 quality job also passes SDK integration tests |
+| macOS universal2 Python wheel | Build and native Intel import pass; macOS ARM quality job separately passes SDK integration tests from source |
+| Windows x86_64 Python wheel | Native build and import pass; no Windows daemon |
 
 ## Reproduce
 
@@ -62,8 +64,8 @@ Cross-build tools: cargo-zigbuild 0.25.0, Zig 0.17.1, maturin 1.16.0. Build many
 
 ## Remaining gates
 
-- Run native macOS CLI/Keychain and SDK checks and native ARM64 acceptance. The available runners were verified as Linux x86_64. Windows wheel/import coverage remains optional for the MVP.
-- Complete acceptance and publish the prepared `v0.1.0-rc.1` draft on the private Forgejo host. No release, crates.io package or PyPI package is publicly published yet.
+- Complete the native macOS Keychain check; current automated CLI acceptance uses disposable file keys. The universal2 release wheel has been imported on Intel; importing that exact wheel on ARM is still unverified.
+- Complete acceptance and publish a reviewed signed GitHub candidate. The older private Forgejo `v0.1.0-rc.1` draft remains separate. No release, crates.io package or PyPI package is publicly published yet.
 - Conduct and record the two independent Linux/macOS five-minute human trials with real agent clients. No timings or live cross-model results have been invented.
 
 ## MCP environment regression follow-up
@@ -180,3 +182,26 @@ CLI acceptance and the two SDK tests pass again. New regression coverage verifie
 recoverable batched initialization, publication conflicts, fresh namespace policy
 and authenticated keyrings, same-head checkpoint reads, fragmented IPC frames
 across timer ticks, and revocation during an incomplete frame.
+
+## Native GitHub release and signing — 2026-12-18
+
+[Signed release run 50379328942](https://github.com/tarnover/bloblocker/actions/runs/50379328942)
+passes at `fb7efd5`. Linux and macOS x86_64/ARM64 archives all pass native
+installation and CLI/MCP/recovery acceptance. Linux x86_64/ARM64, macOS universal2
+and Windows x86_64 wheels build and import on their builder platforms. The macOS
+ARM quality job also passes the two SDK integration tests from source; this is
+distinct from importing the universal2 release wheel on Intel.
+
+An earlier ARM macOS acceptance failure exposed cancellation of a partially read
+IPC frame when the periodic token-check timer fired. The frame future now remains
+alive across timer ticks, and the native run plus focused fragmentation/revocation
+tests pass. Revocation checks and frame-size limits remain in place.
+
+The signing job verifies the real Sigstore bundle, rejects a modified manifest
+and wrong workflow identity, then uploads `signed-release`. After independent
+download, Cosign 3.1.5 verifies the exact main-branch workflow identity and GitHub
+Actions issuer; all 15 manifest payloads match their hashes. The signed
+`release.json` pins `fb7efd5` and the run URL. The manifest fingerprint is recorded
+in [signed releases](SIGNED-RELEASES.md#executed-validation--2026-12-18).
+This manual run creates no public release or tag and does not replace the older
+private Forgejo candidate.

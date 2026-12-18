@@ -108,6 +108,11 @@ revocation during an incomplete message.
 
 ## Next speed improvements
 
+With the current API, pass a known task ID to `blob_resume` instead of discovering
+tasks first. If discovery is needed and the namespace is known, provide that
+namespace to avoid scanning the others. Keep the daemon and MCP connection open
+across operations. These options already exist and require no format changes.
+
 These are proposals from the measured timings and current request paths, not
 measured promises of further speedup. Start with per-operation request counts and
 latency spans, then repeat larger workloads and at least 30 trials before setting
