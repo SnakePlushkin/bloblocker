@@ -180,6 +180,13 @@ Stored as object `name = <task>` in `namespace`, `content_type = application/vnd
 
 Use `if_version: 0` for a task that must be new, or the checkpoint version returned by `blob_resume` for an update. On `conflict`, reload and reconcile before retrying. Omitting `if_version` remains supported but does not reject stale task updates.
 
+Artifact checks share fresh namespace metadata within a request and use bounded
+parallel reads. All checkpoint references are permission-checked before those
+reads; resume reads only permitted references. Input order, duplicates and
+per-artifact missing/inaccessible results are preserved. The collection is not an
+atomic snapshot across objects: each reference pins the revision observed when
+that object's head is read.
+
 ### 12.7 `blob_resume`
 
 Description: *"Find and load saved task state. With no task, lists recent checkpoints you can access."*

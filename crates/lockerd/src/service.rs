@@ -442,19 +442,27 @@ impl State {
         string(&p, "summary")?;
         string(&p, "next_action")?;
         if let Some(artifacts) = p.get_mut("artifacts") {
-            for artifact in artifacts
+            let artifacts = artifacts
                 .as_array_mut()
-                .ok_or_else(|| Error::invalid("artifacts must be an array"))?
-            {
-                let uri = string(artifact, "uri")?.to_owned();
-                let r = ObjectRef::uri(&uri)?;
-                who.require(&r.namespace, 'r')?;
-                match self.engine.stat(&r, false).await {
+                .ok_or_else(|| Error::invalid("artifacts must be an array"))?;
+            // Authorize every reference before the batch performs any reads.
+            let refs = artifacts
+                .iter()
+                .map(|artifact| {
+                    let r = ObjectRef::uri(string(artifact, "uri")?)?;
+                    who.require(&r.namespace, 'r')?;
+                    Ok(r)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let results = self.engine.stat_many(&refs, false).await?;
+            for ((artifact, r), result) in artifacts.iter_mut().zip(&refs).zip(results) {
+                match result {
                     Ok((canonical, head)) => {
                         let version = r.version.unwrap_or(head.current.version);
                         artifact["uri"] = json!(format!("{canonical}@{version}"));
                     }
                     Err(e) if e.code == "not_found" => {
+                        let uri = string(artifact, "uri")?;
                         return Err(Error::invalid(format!("Artifact does not exist: {uri}")));
                     }
                     Err(e) => return Err(e),
@@ -512,14 +520,23 @@ impl State {
             let history=head.versions.iter().map(|e|json!({"version":e.version,"written_by":e.meta.written_by,"created_at":e.meta.created_at,"status":e.meta.tags.iter().find_map(|s|s.strip_prefix("status:"))})).collect::<Vec<_>>();
             let mut artifacts = vec![];
             if let Some(aa) = checkpoint["artifacts"].as_array() {
-                for a in aa {
+                let refs = aa
+                    .iter()
+                    .map(|a| ObjectRef::uri(string(a, "uri")?))
+                    .collect::<Result<Vec<_>>>()?;
+                let accessible = refs
+                    .iter()
+                    .filter(|r| who.allows(&r.namespace, 'r'))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let mut results = self.engine.stat_many(&accessible, false).await?.into_iter();
+                for (a, r) in aa.iter().zip(&refs) {
                     let uri = string(a, "uri")?;
-                    let r = ObjectRef::uri(uri)?;
                     if !who.allows(&r.namespace, 'r') {
                         artifacts.push(json!({"uri":uri,"exists":false,"accessible":false}));
                         continue;
                     }
-                    match self.engine.stat(&r, false).await {
+                    match results.next().ok_or_else(Error::internal)? {
                         Ok((uri, h)) => {
                             let entry = if let Some(version) = r.version {
                                 h.versions

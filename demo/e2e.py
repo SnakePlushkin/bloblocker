@@ -13,8 +13,8 @@ def assert_no_plaintext(data,needles,label):
   except ValueError:pass
  assert all(n not in view for view in views for n in needles),label
 class MCP:
- def __init__(self,env,cwd,token):
-  self.p=subprocess.Popen([BINARY,'mcp'],env={**env,'BLOB_TOKEN':token},cwd=cwd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1);self.i=0
+ def __init__(self,env,cwd,token,timeout=20):
+  self.p=subprocess.Popen([BINARY,'mcp'],env={**env,'BLOB_TOKEN':token},cwd=cwd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1);self.i=0;self.timeout=timeout
   reply=self.call('initialize',{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'acceptance-client','version':'1'}})
   assert 'result' in reply,reply
   self.notify('notifications/initialized',{})
@@ -22,7 +22,7 @@ class MCP:
  def call(self,method,params):
   self.i+=1;self.p.stdin.write(json.dumps({'jsonrpc':'2.0','id':self.i,'method':method,'params':params})+'\n');self.p.stdin.flush()
   while True:
-   ready,_,_=select.select([self.p.stdout],[],[],20)
+   ready,_,_=select.select([self.p.stdout],[],[],self.timeout)
    if not ready:raise AssertionError('MCP timed out: '+method)
    line=self.p.stdout.readline()
    if not line:raise AssertionError('MCP exited: '+self.p.stderr.read())
@@ -109,6 +109,25 @@ def main():
    assert missing['checkpoint']['artifacts'][0]['uri']==pinned and missing['artifacts'][0]=={'uri':pinned,'exists':False}
    handoff['if_version']=2
    codex.tool('blob_checkpoint',handoff,error='invalid_argument')
+   # Batch validation must preserve input order, duplicates, permission filtering,
+   # missing pinned versions and per-reference metadata across namespaces.
+   private=codex.tool('blob_put',{'namespace':'agents','name':'batch-private','content':'Private fixture'})
+   batch={'task':'batch-handoff','status':'in_progress','summary':'Batch fixture','next_action':'Check references',
+          'artifacts':[{'uri':first['uri'],'description':'First'},{'uri':private['uri']},{'uri':report['uri']},{'uri':first['uri']}]}
+   claude.tool('blob_checkpoint',batch,error='forbidden')
+   codex.tool('blob_checkpoint',batch)
+   mixed=claude.tool('blob_resume',{'task':'batch-handoff'})
+   expected=[item['uri']+'@1' for item in batch['artifacts']]
+   assert [item['uri'] for item in mixed['artifacts']]==expected
+   assert mixed['checkpoint']['artifacts'][0]['description']=='First'
+   assert mixed['artifacts'][1]=={'uri':expected[1],'exists':False,'accessible':False}
+   assert all(mixed['artifacts'][i]['exists'] for i in [0,2,3])
+   stored={**mixed['checkpoint'],'artifacts':[*mixed['checkpoint']['artifacts'],{'uri':pinned}]}
+   codex.tool('blob_put',{'namespace':'checkpoints','name':'batch-handoff','content':json.dumps(stored),
+                        'content_type':'application/vnd.blob.checkpoint+json','if_version':1})
+   mixed=claude.tool('blob_resume',{'task':'batch-handoff'})
+   assert [item['uri'] for item in mixed['artifacts']]==[*expected,pinned]
+   assert mixed['artifacts'][-1]=={'uri':pinned,'exists':False}
    ck['artifacts']=[{'uri':'blob://projects/sample-app/blb_aaaaaaaaaaaaaaaa'}]
    codex.tool('blob_checkpoint',ck,error='invalid_argument')
    ranged=codex.tool('blob_get',{'uri':first['uri'],'bytes':[2,19]});assert ranged['content']==text.encode()[2:19].decode()

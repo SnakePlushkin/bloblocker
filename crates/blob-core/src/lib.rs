@@ -7,9 +7,9 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 use time::{Duration, OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 pub fn backend_error(e: blob_backend::Error) -> Error {
@@ -248,13 +248,15 @@ struct NsKeys {
     config: NamespaceConfig,
 }
 type HeadCache = HashMap<String, (ETag, Head)>;
+type ObservationLocks = HashMap<([u8; 16], [u8; 10]), Weak<tokio::sync::Mutex<()>>>;
+pub type StatResult = Result<(String, Head)>;
 pub struct Engine {
     pub backend: Arc<dyn Backend>,
     account: Account,
     pub locker_id: [u8; 16],
     db: Mutex<Connection>,
     heads: Mutex<HeadCache>,
-    observation: tokio::sync::Mutex<()>,
+    observations: Mutex<ObservationLocks>,
 }
 impl Engine {
     pub async fn init(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
@@ -381,7 +383,7 @@ impl Engine {
             locker_id: id,
             db: Mutex::new(db),
             heads: Mutex::new(HashMap::new()),
-            observation: tokio::sync::Mutex::new(()),
+            observations: Mutex::new(HashMap::new()),
         })
     }
     async fn index(&self) -> Result<(Index, ETag)> {
@@ -475,7 +477,15 @@ impl Engine {
                 .map_err(backend_error)?
                 .ok_or_else(Error::integrity)?,
         };
-        let nsk = f::read_keyring(&self.account, &self.locker_id, &ns, &b).map_err(format_error)?;
+        self.namespace_keys(path, config, &b)
+    }
+    fn namespace_keys(&self, path: &str, config: &Namespace, bytes: &[u8]) -> Result<NsKeys> {
+        let ns = self.account.ns_id(path);
+        if config.ns_id != ns {
+            return Err(Error::integrity());
+        }
+        let nsk =
+            f::read_keyring(&self.account, &self.locker_id, &ns, bytes).map_err(format_error)?;
         Ok(NsKeys {
             ns,
             names: c::derive(nsk.as_ref(), &ns, b"names"),
@@ -541,7 +551,12 @@ impl Engine {
     }
     fn observed(&self, ns: &[u8; 16], obj: &[u8; 10], version: u64) -> Result<()> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
-        let tx = db.transaction().map_err(|_| Error::internal())?;
+        // Authentication uses a second connection to this SQLite file. Reserve
+        // the write transaction before reading the floor so a concurrent token
+        // update cannot invalidate a deferred read snapshot before its write.
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| Error::internal())?;
         let last: i64 = tx
             .query_row(
                 "SELECT COALESCE(MAX(version),0) FROM seen WHERE locker=? AND ns=? AND obj=?",
@@ -563,8 +578,27 @@ impl Engine {
         self.db.lock().map_err(|_|Error::internal())?.execute("INSERT INTO seen(locker,ns,obj,version) VALUES (?,?,?,?) ON CONFLICT(locker,ns,obj) DO UPDATE SET version=MAX(version,excluded.version)",params![self.locker_id,ns,obj,version as i64]).map_err(|_|Error::internal())?;
         Ok(())
     }
+    fn observation(&self, ns: &[u8; 16], obj: &[u8; 10]) -> Result<Arc<tokio::sync::Mutex<()>>> {
+        let mut locks = self.observations.lock().map_err(|_| Error::internal())?;
+        if let Some(lock) = locks.get(&(*ns, *obj)).and_then(Weak::upgrade) {
+            return Ok(lock);
+        }
+        // Waiters retain an Arc, so removing idle entries cannot split a live
+        // object's ordering. Reclaim idle entries without retaining every ID.
+        if locks.len() >= 256 {
+            locks.retain(|_, lock| lock.strong_count() > 0);
+        }
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert((*ns, *obj), Arc::downgrade(&lock));
+        Ok(lock)
+    }
     async fn head(&self, keys: &NsKeys, obj: &[u8; 10]) -> Result<Option<(Head, ETag)>> {
-        let _observation = self.observation.lock().await;
+        let _observation = self.observation(&keys.ns, obj)?.lock_owned().await;
+        self.read_head(keys, obj).await
+    }
+    // Caller holds this object's observation lock across the network read and
+    // version-floor update. Otherwise a delayed response can look like rollback.
+    async fn read_head(&self, keys: &NsKeys, obj: &[u8; 10]) -> Result<Option<(Head, ETag)>> {
         let key = format!("ns/{}/h/{}", c::b32(&keys.ns), c::b32(obj));
         let Some((b, t)) = self.backend.get(&key).await.map_err(backend_error)? else {
             self.observed(&keys.ns, obj, 0)?;
@@ -724,7 +758,7 @@ impl Engine {
             let mode = previous.map_or(PutMode::IfAbsent, |(_, t)| PutMode::IfMatch(t));
             match self.backend.put(&hk, ct.into(), mode).await {
                 Ok(_) => {
-                    let _observation = self.observation.lock().await;
+                    let _observation = self.observation(&keys.ns, &obj)?.lock_owned().await;
                     self.remember(&keys.ns, &obj, ver)?;
                     return Ok(Object {
                         uri: format!("blob://{ns}/blb_{}", c::b32(&obj)),
@@ -749,9 +783,86 @@ impl Engine {
     }
     pub async fn stat(&self, r: &ObjectRef, include_deleted: bool) -> Result<(String, Head)> {
         let keys = self.namespace(&r.namespace, false).await?;
-        let obj = Self::object_id(&keys, r)?;
+        self.stat_with_keys(r, &keys, include_deleted).await
+    }
+    /// Inspect authorized references in input order using one fresh namespace
+    /// index and one authenticated keyring per namespace for this batch only.
+    /// Per-reference errors let callers retain missing artifacts in their output.
+    /// Authorization remains the caller's responsibility.
+    pub async fn stat_many(
+        &self,
+        refs: &[ObjectRef],
+        include_deleted: bool,
+    ) -> Result<Vec<StatResult>> {
+        if refs.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Preserve overlapping index/keyring reads for the common single-item
+        // case; grouping would add a sequential metadata round trip here.
+        if refs.len() == 1 {
+            return Ok(vec![self.stat(&refs[0], include_deleted).await]);
+        }
+        let mut names = BTreeSet::new();
+        for r in refs {
+            namespace_valid(&r.namespace)?;
+            names.insert(r.namespace.clone());
+        }
+        let (index, _) = self.index().await?;
+        let namespaces = stream::iter(names)
+            .map(|name| {
+                let index = &index;
+                async move {
+                    let keys = async {
+                        let config = index
+                            .namespaces
+                            .get(&name)
+                            .ok_or_else(|| Error::new("not_found", "Namespace not found"))?;
+                        let ns = self.account.ns_id(&name);
+                        if config.ns_id != ns {
+                            return Err(Error::integrity());
+                        }
+                        let key = format!("ns/{}/keyring", c::b32(&ns));
+                        let (bytes, _) = self
+                            .backend
+                            .get(&key)
+                            .await
+                            .map_err(backend_error)?
+                            .ok_or_else(Error::integrity)?;
+                        self.namespace_keys(&name, config, &bytes)
+                    }
+                    .await;
+                    (name, keys)
+                }
+            })
+            .buffered(8)
+            .collect::<BTreeMap<_, _>>()
+            .await;
+        Ok(stream::iter(refs.to_vec())
+            .map(|r| {
+                let namespaces = &namespaces;
+                async move {
+                    match namespaces
+                        .get(r.namespace.as_str())
+                        .ok_or_else(Error::internal)?
+                    {
+                        Ok(keys) => self.stat_with_keys(&r, keys, include_deleted).await,
+                        Err(error) => Err(error.clone()),
+                    }
+                }
+            })
+            .buffered(8)
+            .collect()
+            .await)
+    }
+    async fn stat_with_keys(
+        &self,
+        r: &ObjectRef,
+        keys: &NsKeys,
+        include_deleted: bool,
+    ) -> StatResult {
+        let obj = Self::object_id(keys, r)?;
         let (h, _) = self
-            .head(&keys, &obj)
+            .head(keys, &obj)
             .await?
             .ok_or_else(|| Error::new("not_found", "Object not found"))?;
         if !include_deleted && (h.current.meta.deleted || expired(&h.current.meta)) {
@@ -907,38 +1018,53 @@ impl Engine {
         let entries = blob_backend::all(self.backend.as_ref(), &prefix)
             .await
             .map_err(backend_error)?;
-        let mut out = Vec::new();
-        for entry in entries {
-            let raw = c::unb32(
-                entry
-                    .key
-                    .strip_prefix(&prefix)
-                    .ok_or_else(Error::integrity)?,
-            )
-            .map_err(|_| Error::integrity())?;
-            let obj = raw.try_into().map_err(|_| Error::integrity())?;
-            let cached = self
-                .heads
-                .lock()
-                .map_err(|_| Error::internal())?
-                .get(&entry.key)
-                .filter(|(tag, _)| tag == &entry.etag)
-                .cloned();
-            let current = if let Some((tag, head)) = cached {
-                match self.observed(&keys.ns, &obj, head.current.version) {
-                    Ok(()) => Some((head, tag)),
-                    Err(e) if e.code == "rollback_detected" => self.head(&keys, &obj).await?,
-                    Err(e) => return Err(e),
+        let mut out = stream::iter(entries)
+            .map(|entry| {
+                let keys = &keys;
+                let prefix = &prefix;
+                async move {
+                    let raw = c::unb32(
+                        entry
+                            .key
+                            .strip_prefix(prefix)
+                            .ok_or_else(Error::integrity)?,
+                    )
+                    .map_err(|_| Error::integrity())?;
+                    let obj = raw.try_into().map_err(|_| Error::integrity())?;
+                    let _observation = self.observation(&keys.ns, &obj)?.lock_owned().await;
+                    let cached = self
+                        .heads
+                        .lock()
+                        .map_err(|_| Error::internal())?
+                        .get(&entry.key)
+                        .filter(|(tag, _)| tag == &entry.etag)
+                        .cloned();
+                    let current = if let Some((tag, head)) = cached {
+                        match self.observed(&keys.ns, &obj, head.current.version) {
+                            Ok(()) => Some((head, tag)),
+                            Err(e) if e.code == "rollback_detected" => {
+                                self.read_head(keys, &obj).await?
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    } else {
+                        self.read_head(keys, &obj).await?
+                    };
+                    if let Some((h, _)) = current
+                        && (include_deleted || !h.current.meta.deleted && !expired(&h.current.meta))
+                    {
+                        Ok(Some((format!("blob://{ns}/blb_{}", c::b32(&obj)), h)))
+                    } else {
+                        Ok(None)
+                    }
                 }
-            } else {
-                self.head(&keys, &obj).await?
-            };
-            if let Some((h, _)) = current
-                && (include_deleted || !h.current.meta.deleted && !expired(&h.current.meta))
-            {
-                out.push((format!("blob://{ns}/blb_{}", c::b32(&obj)), h));
-            }
-        }
+            })
+            .buffered(8)
+            .try_collect::<Vec<_>>()
+            .await?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         out.sort_by(|a, b| {
             b.1.current
                 .meta
@@ -999,6 +1125,7 @@ impl Engine {
     pub async fn accept_rollback(&self, r: &ObjectRef) -> Result<()> {
         let keys = self.namespace(&r.namespace, false).await?;
         let obj = Self::object_id(&keys, r)?;
+        let _observation = self.observation(&keys.ns, &obj)?.lock_owned().await;
         self.db
             .lock()
             .map_err(|_| Error::internal())?
@@ -1007,7 +1134,10 @@ impl Engine {
                 params![self.locker_id, keys.ns, obj],
             )
             .map_err(|_| Error::internal())?;
-        self.heads.lock().map_err(|_| Error::internal())?.clear();
+        self.heads
+            .lock()
+            .map_err(|_| Error::internal())?
+            .remove(&format!("ns/{}/h/{}", c::b32(&keys.ns), c::b32(&obj)));
         Ok(())
     }
     pub async fn gc(&self) -> Result<serde_json::Value> {
