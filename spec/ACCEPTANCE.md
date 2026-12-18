@@ -32,7 +32,7 @@ go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
 BLOB_TEST_S3_BINARY="$(go env GOPATH)/bin/minio" bash scripts/test-s3.sh
 ```
 
-The script uses disposable local storage and credentials, runs pagination and concurrent CAS tests, and repeats the recovery/MCP flow. The default container backend is RustFS 1.0.7. Live AWS/R2 testing needs a disposable bucket and suitable credentials; no live cloud test is claimed.
+The script uses disposable local storage and credentials, runs pagination and concurrent CAS tests, and repeats the recovery/MCP flow. The default container backend is RustFS 1.0.7. Use a disposable bucket and suitable credentials for live AWS/R2 testing. The project owner confirmed both providers passed live testing on 2026-12-18; see [verification](VERIFICATION.md).
 
 ## Two-person trial
 

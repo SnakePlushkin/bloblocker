@@ -8,8 +8,8 @@ the default. There is no hosted Blob service or native Drive/Dropbox backend.
 | Local directory | Linux runtime and cross-process conditional writes pass | Start without cloud credentials; keep data on this machine |
 | MinIO | Disposable local-server conformance and CLI/MCP acceptance pass | Self-hosted S3-compatible storage |
 | RustFS 1.0.7 | Disposable local-server conformance and CLI/MCP acceptance pass | Self-hosted S3-compatible storage |
-| AWS S3 | API support implemented; live provider trial pending | Bring your own bucket after validation |
-| Cloudflare R2 | Custom S3 endpoint supported; live provider trial pending | Bring your own bucket after validation |
+| AWS S3 | Live testing passed, confirmed by the project owner | Bring your own bucket |
+| Cloudflare R2 | Live testing passed, confirmed by the project owner | Bring your own bucket |
 | Other S3-compatible services | Not certified by the API label alone | Validate required conditional writes and run a disposable handoff/recovery trial |
 
 Evidence and remaining native-platform checks are in [verification](VERIFICATION.md).

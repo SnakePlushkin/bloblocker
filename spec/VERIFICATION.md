@@ -1,4 +1,4 @@
-# MVP verification — updated 2026-12-17
+# MVP verification — updated 2026-12-18
 
 Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP environment correction below are on `main`. Rust 1.100.1 on Linux x86_64. These are executed checks, not a claim that all M0–M8 release gates are complete.
 
@@ -63,7 +63,7 @@ Cross-build tools: cargo-zigbuild 0.25.0, Zig 0.17.1, maturin 1.16.0. Build many
 - Run native macOS CLI/Keychain and SDK checks and native ARM64 acceptance. The available runners were verified as Linux x86_64. Windows wheel/import coverage remains optional for the MVP.
 - Complete acceptance and publish the prepared `v0.1.0-rc.1` draft on the private Forgejo host. No release, crates.io package or PyPI package is publicly published yet.
 - Conduct and record the two independent Linux/macOS five-minute human trials with real agent clients. No timings or live cross-model results have been invented.
-- Live AWS/R2 trials need a suitable disposable bucket and credentials; local MinIO/RustFS results establish S3-compatible behavior only.
+- Live AWS S3 and Cloudflare R2 testing was confirmed as passed by the project owner on 2026-12-18; see the owner-reported results below.
 
 ## MCP environment regression follow-up
 
@@ -139,3 +139,11 @@ the two installed Python SDK tests, shell/Python syntax checks and Python static
 checks pass. No new dependencies were introduced. Native macOS/ARM64 checks, live
 AWS/R2 trials, independent timed user trials and release publication remain the
 gates listed above.
+
+## Owner-reported AWS S3 and Cloudflare R2 tests — 2026-12-18
+
+The project owner confirmed that live testing passed on both AWS S3 and
+Cloudflare R2. This updates the earlier pending-provider entries. These results
+are owner-reported; the test commands, logs, and exact build revisions were not
+supplied for this record. Automated local MinIO and RustFS evidence remains
+recorded separately above.
