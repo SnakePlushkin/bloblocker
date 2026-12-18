@@ -1,7 +1,8 @@
 # Verification
 
-Updated 2026-12-18. Runtime checks below cover `773c709`; signed native artifacts
-cover `fb7efd5`. Blob is prerelease software. No public release, crates.io package
+Updated 2026-12-18. CI runtime checks cover `773c709`, local macOS Keychain
+checks cover `f7a5486`, and signed native artifacts cover `fb7efd5`.
+Blob is prerelease software. No public release, crates.io package
 or PyPI package has been published, and the cryptographic implementation has not
 had an independent audit.
 
@@ -20,6 +21,7 @@ passes on Linux and macOS at `773c709`.
 | MinIO and RustFS | Conformance and CLI/MCP acceptance pass |
 | AWS S3 and Cloudflare R2 | Live optimized CLI/MCP/recovery acceptance passes; initialization takes 4.06 s and 4.43 s respectively |
 | Linux keyring | Native Secret Service initialization, restart and decryption pass without a plaintext key file |
+| macOS Keychain | Native initialization, restart, phrase recovery into a fresh home and test entry cleanup pass on Apple Silicon |
 | MCP Inspector | Lists all five tools and completes put/get |
 | Worktree handoffs | Three sessions share a locker; fresh repository/branch/HEAD context, stale-update conflicts and manual-context opt-out pass |
 | OpenCode | V1/V2 JSON/JSONC registration, comment preservation, backups, private permissions and idempotence pass; native OpenCode 1.19.6 lists the server locally |
@@ -35,6 +37,21 @@ binary hashes and reproduction commands. Both live provider runs removed their
 test objects and disposable buckets. Earlier live S3 conformance passed at
 `481caa4` for AWS and `ebfe5b8` for R2; the S3 backend is unchanged by the runtime
 optimizations.
+
+## Local macOS Keychain check
+
+On 2026-12-18, `sh scripts/test-keyring.sh` passed on macOS 27.2.1 (Apple M2,
+arm64) with both local builds of `f7a5486` using Rust 1.100.1.
+
+| CLI | Binary SHA-256 |
+|---|---|
+| Debug | `39f99d56d449e3e489ea59c5a958fa9d1ae3bf3834ae671e33bb39f4b093395f` |
+| Installed from local release archive | `1db966a7d6dc6fe91669411771d2a78b61342095fd433864c65918827ff3bce4` |
+
+Blob stored the key in Keychain without creating `secret.key`. The original
+and recovered lockers both decrypted the test object after a daemon restart.
+The test removed the original entry before recovery and verified cleanup
+of the recreated entry afterward.
 
 ## Formal checks
 
@@ -87,7 +104,6 @@ checks, and [signed releases](SIGNED-RELEASES.md) for release validation.
 
 ## Remaining release checks
 
-- Native macOS Keychain initialization, restart and recovery.
 - Import the exact universal2 release wheel on ARM macOS.
 - Two independent Linux/macOS five-minute trials with real agent clients.
 - Build and publish a reviewed signed candidate from the intended release commit.
