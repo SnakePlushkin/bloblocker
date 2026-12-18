@@ -1,8 +1,27 @@
-# blob.locker
+<p align="center">
+  <a href="https://blob.locker/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="site/images/logo-white.png">
+      <img src="site/images/logo.png" alt="blob.locker" width="600">
+    </picture>
+  </a>
+</p>
 
-**Your agents change. Your memory stays.**
+<h3 align="center">Your agents change. Your memory stays.</h3>
 
-[Website](https://blob.locker/) · [GitHub source](https://github.com/tarnover/bloblocker)
+<p align="center">
+  <a href="https://github.com/tarnover/bloblocker/actions/workflows/ci.yml"><img src="https://github.com/tarnover/bloblocker/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-8b1aff?style=flat" alt="License: Apache-2.0"></a>
+  <a href="https://blob.locker/"><img src="https://img.shields.io/badge/docs-blob.locker-4c9b78?style=flat" alt="Docs: blob.locker"></a>
+  <a href="#python"><img src="https://img.shields.io/badge/SDK-Python-3776ab?style=flat" alt="SDK: Python"></a>
+  <a href="spec/STORAGE.md"><img src="https://img.shields.io/badge/storage-local%20%2B%20S3-416b86?style=flat" alt="Storage: local and S3-compatible"></a>
+  <a href="spec/MCP.md"><img src="https://img.shields.io/badge/MCP-5%20tools-8b1aff?style=flat" alt="MCP: 5 tools"></a>
+  <a href="spec/VERIFICATION.md"><img src="https://img.shields.io/badge/status-prerelease-b7791f?style=flat" alt="Status: prerelease"></a>
+</p>
+
+<p align="center">
+  <strong><a href="https://blob.locker/">Website</a> · <a href="QUICKSTART.md">Quickstart</a> · <a href="demo/demo.md">Demo</a> · <a href="spec/MCP.md">MCP protocol</a> · <a href="spec/STORAGE.md">Storage</a></strong>
+</p>
 
 Encrypted portable storage and task checkpoints for MCP agents. Rust CLI and local daemon, five MCP tools, S3-compatible or local storage, and a Python SDK. Apache-2.0.
 
