@@ -103,6 +103,47 @@ class InstallerTests(unittest.TestCase):
         self.assertNotEqual(self.install(True).returncode, 0)
         self.assertFalse(self.prefix.exists())
 
+    def test_upgrade_preserves_running_executable(self):
+        for online in (False, True):
+            with self.subTest(online=online):
+                binary = self.prefix / "bin/blob"
+                self.assertEqual(self.install(online).returncode, 0)
+                env = {k: v for k, v in self.env.items() if not k.startswith("BLOB_")}
+                env.update(BLOB_HOME=str(self.root / ("active-" + str(online))), BLOB_BINARY=str(binary))
+                initialized = subprocess.run([str(binary), "init", "--yes", "--insecure-file-key", "--json"],
+                                             env=env, capture_output=True, text=True, timeout=30)
+                try:
+                    self.assertEqual(initialized.returncode, 0, initialized.stderr)
+                    result = self.install(online)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    status = subprocess.run([str(binary), "daemon", "status", "--json"],
+                                            env=env, capture_output=True, text=True, check=True, timeout=10)
+                    self.assertEqual(json.loads(status.stdout)["daemon"], "running")
+                    version = subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=True)
+                    self.assertIn("blob 0.1.0", version.stdout)
+                    self.assertFalse(list(binary.parent.glob(".blob-install.*")))
+                finally:
+                    subprocess.run([str(binary), "daemon", "stop", "--json"], env=env,
+                                   capture_output=True, timeout=10)
+
+    def test_failed_copy_preserves_existing_binary(self):
+        binary = self.prefix / "bin/blob"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"existing-installation")
+        commands = self.root / "failing-copy"
+        commands.mkdir(exist_ok=True)
+        installer = commands / "install"
+        installer.write_text('#!/bin/sh\nfor destination do :; done\nprintf partial > "$destination"\nexit 1\n')
+        installer.chmod(0o755)
+        with patch.dict(self.env, {"PATH": str(commands) + os.pathsep + self.env["PATH"]}):
+            for online in (False, True):
+                with self.subTest(online=online):
+                    binary.write_bytes(b"existing-installation")
+                    result = self.install(online)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(binary.read_bytes(), b"existing-installation")
+                    self.assertFalse(list(binary.parent.glob(".blob-install.*")))
+
 class PublicationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="blob-publish-test-")

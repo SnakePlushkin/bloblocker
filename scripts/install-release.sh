@@ -18,7 +18,8 @@ case "$(uname -m)" in
   *) echo 'Supported architectures: x86_64 and ARM64.' >&2; exit 1 ;;
 esac
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+staged=
+trap 'rm -rf "$work"; if [ -n "$staged" ]; then rm -f "$staged"; fi' EXIT HUP INT TERM
 archive="blob-$arch-$platform.tar.gz"
 download() {
   # A private Forgejo repository requires a read-only release token. Never print it.
@@ -41,5 +42,12 @@ tar -xzOf "$work/$archive" "blob-$arch-$platform/blob" > "$work/blob"
 chmod 755 "$work/blob"
 "$work/blob" --version
 mkdir -p "$prefix/bin"
-install -m 755 "$work/blob" "$prefix/bin/blob"
+# A running daemon keeps its old executable until restarted. New CLI invocations
+# see the fully verified replacement, never a partially copied executable.
+[ ! -d "$prefix/bin/blob" ] || { echo 'Install destination is a directory.' >&2; exit 1; }
+staged=$(mktemp "$prefix/bin/.blob-install.XXXXXX")
+install -m 755 "$work/blob" "$staged"
+mv -f "$staged" "$prefix/bin/blob"
+staged=
 printf 'Installed in %s/bin. Add it to PATH, then run: blob init\n' "$prefix"
+printf 'For an existing locker, restart its daemon when idle to use the new version.\n'
