@@ -73,7 +73,7 @@ Ask one agent to save findings and checkpoint a task. Ask another to resume that
 
 ## Storage and tokens
 
-`BLOB_HOME` overrides `~/.blob`. `blob init --backend s3 --bucket BUCKET --prefix locker --endpoint URL --region REGION` configures an S3-compatible endpoint. Local MinIO and RustFS trials pass; live AWS S3 and Cloudflare R2 tests also pass, as confirmed by the project owner. Follow [S3 setup](spec/STORAGE.md) with a fresh home to create a separate remote locker. Credentials use AWS environment, shared-profile, credential-process and role providers and never go into the backend. Direct SSO support is not compiled in; an external credential process can supply temporary credentials. `blob doctor --backend-probe` verifies conditional writes. Recover into a fresh home with `blob init --recover --backend ...` and the same backend location.
+`BLOB_HOME` overrides `~/.blob`. `blob init --backend s3 --bucket BUCKET --prefix locker --endpoint URL --region REGION` configures an S3-compatible endpoint. Local MinIO and RustFS trials pass; live AWS S3 and Cloudflare R2 conformance and CLI/MCP/recovery acceptance also pass. Follow [S3 setup](spec/STORAGE.md) with a fresh home to create a separate remote locker. Credentials use AWS environment, shared-profile, credential-process and role providers and never go into the backend. Direct SSO support is not compiled in; an external credential process can supply temporary credentials. `blob doctor --backend-probe` verifies conditional writes. Recover into a fresh home with `blob init --recover --backend ...` and the same backend location.
 
 `blob connect` creates a per-client `**:rw` token. Narrow it with `--scope 'projects/**:rw' --scope 'checkpoints:rw'`, or `--scope-preset safe`. Delete requires `d`. `blob token revoke NAME` closes sessions on the next revocation check (at most 250 ms); every request checks token validity. Backups are made before changing client configs.
 
@@ -116,6 +116,12 @@ See [executed checks and artifact checksums](spec/VERIFICATION.md) and [implemen
 The [rclone handoff comparison](spec/comparisons/rclone.md) tests the same sequential workflow, conflicts, history, and recovery against encrypted files plus a small agent skill. It includes a reproducible harness and records where either approach is sufficient.
 
 The [Google Drive snapshot comparison](spec/comparisons/drive.md) measures encrypted upload, download, and recovery through the same real Drive connection. Both layouts use rclone for transport; Blob does not have a native Drive backend.
+
+The [performance report](spec/PERFORMANCE.md) records three paired trials on local
+storage, AWS S3 and Cloudflare R2. Remote initialization improved from 9.90 to
+4.17 seconds on AWS and 15.66 to 5.68 seconds on R2; checkpoint discovery improved
+from 4.68 to 1.43 seconds and 5.77 to 1.50 seconds. It includes all samples, binary
+hashes, unchanged guarantees, limitations and reproduction commands.
 
 ## Trust and leakage
 

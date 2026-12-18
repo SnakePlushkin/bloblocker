@@ -5,13 +5,15 @@ Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP en
 | Check | Result |
 |---|---|
 | Workspace fmt and Clippy, all targets, warnings denied | Pass |
-| Workspace Rust tests | 23 passed; two default-ignored entries exercised separately as described below |
+| Workspace Rust tests | 31 passed at `fb7efd5`; two default-ignored entries exercised separately as described below |
 | Dependency checks | `cargo deny check` passes advisories/licenses/bans/sources; `cargo audit` reports zero advisories across 381 packages; no waivers |
 | Local backend, memory backend and rejecting a backend that ignores CAS | Pass |
 | Cross-process local CAS | Pass, four processes produce exactly 800 increments |
 | Concurrent version writes | Pass, two engines produce 200 consecutive versions; eight callers of one engine produce 80 |
 | S3 conformance: RustFS 1.0.7 | Pass, including 1,001-key pagination and 800 concurrent CAS increments (68.24 s) |
 | S3 conformance: actual MinIO | Pass, official source commit `7aac2a2c5b7c` (3.40 s; repeated at 3.68 s with portable release acceptance) |
+| Live AWS S3 / Cloudflare R2 | Conformance passes on both; optimized CLI/MCP/recovery acceptance passes at `fb7efd5`, including initialization under 10 seconds |
+| Performance comparison | Three paired trials per local/AWS/R2 backend pass; [report and raw samples](PERFORMANCE.md) include exact builds and successful bucket cleanup |
 | Installed optimized portable CLI/daemon/stdio MCP | Full local and MinIO flows pass |
 | Linux native keyring | Pass in private D-Bus/GNOME Keyring session: keyring mode, no plaintext key file, daemon restart and decryption |
 | Official MCP Inspector 2.19.0, Node 26.12.1 | Lists exactly five tools; put/get round-trip passes |
@@ -63,7 +65,6 @@ Cross-build tools: cargo-zigbuild 0.25.0, Zig 0.17.1, maturin 1.16.0. Build many
 - Run native macOS CLI/Keychain and SDK checks and native ARM64 acceptance. The available runners were verified as Linux x86_64. Windows wheel/import coverage remains optional for the MVP.
 - Complete acceptance and publish the prepared `v0.1.0-rc.1` draft on the private Forgejo host. No release, crates.io package or PyPI package is publicly published yet.
 - Conduct and record the two independent Linux/macOS five-minute human trials with real agent clients. No timings or live cross-model results have been invented.
-- Live AWS S3 and Cloudflare R2 testing was confirmed as passed by the project owner on 2026-12-18; see the owner-reported results below.
 
 ## MCP environment regression follow-up
 
@@ -147,3 +148,35 @@ Cloudflare R2. This updates the earlier pending-provider entries. These results
 are owner-reported; the test commands, logs, and exact build revisions were not
 supplied for this record. Automated local MinIO and RustFS evidence remains
 recorded separately above.
+
+## Executed AWS/R2 acceptance and performance — 2026-12-18
+
+Directly executed backend conformance passes on AWS S3 in us-west-2 (388.80 s)
+and Cloudflare R2 (572.57 s), including pagination and concurrent conditional
+writes. These conformance runs used the earlier revisions identified in the
+[sanitized results](performance-results.json); the S3 backend itself is unchanged
+by the performance commit.
+
+The optimized Linux release at `fb7efd5` passes the complete CLI/MCP/recovery
+acceptance on both providers. Measured initialization in those acceptance runs
+is 4.18 s on AWS and 5.79 s on R2, below the 10 s gate. Each run used a newly
+created disposable bucket; all objects and both buckets were deleted afterward.
+The baseline release passed AWS acceptance at 9.92 s initialization. Its R2
+functional checks passed, but 14.75 s initialization failed the latency gate.
+Earlier debug-build latency failures remain visible in the raw record.
+
+Three alternating paired trials per backend compare `ebfe5b8` with `fb7efd5`.
+Median initialization falls from 9.90 to 4.17 s on AWS and 15.66 to 5.68 s on R2.
+Discovery falls from 4.68 to 1.43 s and 5.77 to 1.50 s; named resume falls from
+1.48 to 0.78 s and 1.85 to 1.07 s. The first AWS write is 3.4% slower in this run.
+The [performance report](PERFORMANCE.md) preserves every operation, all samples,
+binary hashes, build differences and measurement limits. These scripted tests
+do not fill the independent human-trial gate.
+
+The Linux GitHub quality job at `fb7efd5` passes all 31 Rust tests, formatting,
+all-target Clippy, CLI acceptance, Linux keyring, MCP Inspector and both Python
+SDK tests. Dependency checks, actual MinIO and RustFS also pass. Local optimized
+CLI acceptance and the two SDK tests pass again. New regression coverage verifies
+recoverable batched initialization, publication conflicts, fresh namespace policy
+and authenticated keyrings, same-head checkpoint reads, fragmented IPC frames
+across timer ticks, and revocation during an incomplete frame.
