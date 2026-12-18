@@ -54,6 +54,10 @@ jobs:
       - run: cargo audit
         if: always()
   s3:
+    env:
+      BLOB_TEST_RETRY_TRACES: ${{ runner.temp }}/s3-retry-traces
+      JAVA_TOOL_OPTIONS: '-Xmx512m -XX:ActiveProcessorCount=1'
+      TLA_JOBS: '1'
     strategy:
       matrix:
         backend: [rustfs, minio]
@@ -79,3 +83,11 @@ jobs:
       - name: Test RustFS
         if: matrix.backend == 'rustfs'
         run: bash scripts/test-s3.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check S3 retry traces against the model
+        uses: jaschadub/skill-formal-proofs@77319817c724926a0095628a7acad24f5d8ab27c # 0.5.14
+        with:
+          traces: formal/conditional-write/ConditionalWriteTrace.tla=${{ runner.temp }}/s3-retry-traces

@@ -111,6 +111,9 @@ silently replaced. A missing or inaccessible artifact must be resolved before
 relying on it. A skill guides the agent; it does not guarantee that a model will
 invoke the tools correctly.
 
+After a storage timeout, reread the object or resume the task before retrying:
+the write may already be saved. Reconcile the current state and keep `if_version`.
+
 ## Parallel sessions and Git worktrees
 
 Start each agent in its own worktree, sharing the same locker. MCP checkpoints

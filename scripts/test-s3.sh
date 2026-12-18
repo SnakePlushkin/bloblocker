@@ -43,4 +43,7 @@ if [[ "$ready" != true ]]; then
   exit 1
 fi
 cargo test -p blob-backend --locked tests::s3 -- --ignored
+CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" cargo run --locked \
+  --manifest-path formal/conditional-write/trace/Cargo.toml --bin s3_retry -- \
+  "${BLOB_TEST_RETRY_TRACES:-$data/retry-traces}"
 BLOB_BINARY="${BLOB_BINARY:-$PWD/target/debug/blob}" python3 demo/e2e.py

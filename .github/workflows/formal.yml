@@ -55,4 +55,6 @@ jobs:
             formal/conditional-write/ConditionalWrite.tla:skip-version=OneWinner
             formal/conditional-write/ConditionalWrite.tla:skip-cas=ConditionalCommit
             formal/conditional-write/ConditionalWrite.tla:skip-cas=OneWinner
+            formal/conditional-write/ConditionalWrite.tla:drop-retry-guard=ConditionalCommit
+            formal/conditional-write/ConditionalWrite.tla:drop-retry-guard=OneWinner
           traces: formal/conditional-write/ConditionalWriteTrace.tla=${{ runner.temp }}/conditional-write-traces

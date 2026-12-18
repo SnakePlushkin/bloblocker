@@ -31,6 +31,13 @@ impl S3 {
             region: region.map(str::to_owned),
         })
     }
+    /// Use a configured SDK client, for example to set request timeouts or a
+    /// custom HTTP transport. Bucket and prefix validation match `new`.
+    pub fn with_client(bucket: &str, prefix: &str, client: Client) -> Result<Self> {
+        let mut backend = Self::new(bucket, prefix, None, None)?;
+        backend.client = OnceCell::new_with(Some(client));
+        Ok(backend)
+    }
     async fn client(&self) -> &Client {
         self.client
             .get_or_init(|| async {

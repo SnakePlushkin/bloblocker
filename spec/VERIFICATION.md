@@ -41,9 +41,12 @@ optimizations.
 The [conditional-write record](../formal/conditional-write/VERIFY.md) checks two
 properties in a three-writer TLA+ model: a conditional commit requires the
 expected current version, and at most one writer can consume that version.
-All 1,098 reachable states pass. Eight controlled traces from the actual Rust
-engine and Local backend match the model; deliberate faults and a damaged trace
-are rejected. CI checks the model, traces and covered-source drift separately.
+All 36,790 reachable states pass, including up to three SDK attempts per writer
+and three transient failures/lost replies. Eight Local traces and eight retry
+scenarios on each of AWS S3 and Cloudflare R2 match the model. Six deliberate
+fault probes and damaged Local/retry traces are rejected. Both cloud test
+buckets were removed. CI checks source drift, models and traces, with retry
+regressions on MinIO and RustFS.
 
 This is bounded protocol verification, not a proof of the whole implementation
 or cryptography. S3-compatible providers must implement atomic conditional writes;
