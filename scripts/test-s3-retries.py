@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -26,7 +27,7 @@ def run(args, env, endpoint):
     env["BLOB_TEST_S3_BUCKET"] = bucket
 
     def aws(*parts):
-        command = ["aws", "--cli-connect-timeout", "2",
+        command = [args.aws_cli, "--output", "json", "--cli-connect-timeout", "2",
                    "--cli-read-timeout", "30"]
         if endpoint:
             command += ["--endpoint-url", endpoint]
@@ -87,6 +88,7 @@ def run(args, env, endpoint):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=("aws", "r2", "local"), required=True)
+    parser.add_argument("--aws-cli", default="aws", help="AWS CLI v1 or v2 executable")
     parser.add_argument("--profile")
     parser.add_argument("--region", default="us-east-1")
     parser.add_argument("--endpoint")
@@ -96,6 +98,10 @@ def main():
     args = parser.parse_args()
     if args.profile is not None and not args.profile:
         parser.error("profile must not be empty")
+    executable = shutil.which(args.aws_cli)
+    if not executable:
+        parser.error("AWS CLI executable was not found")
+    args.aws_cli = executable
     args.binary = args.binary.resolve(strict=True)
     args.trace_dir.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()

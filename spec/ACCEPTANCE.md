@@ -29,7 +29,22 @@ npm install -g @modelcontextprotocol/inspector@2.19.0
 python3 demo/inspector.py
 ```
 
-Linux native key storage is tested with `scripts/test-keyring.sh` (GNOME Keyring and D-Bus required). On macOS, use a disposable account with its login keychain unlocked: initialize without `--insecure-file-key`, confirm `secret_mode = "keyring"` in the locker config and absence of `secret.key`, put an object, stop and restart the daemon, and retrieve it. Record the OS, CPU, binary hash and result. Windows currently has only the SDK IPC client; a daemon is not implemented and Windows is not an MVP release blocker.
+### Native key storage
+
+Run `sh scripts/test-keyring.sh` with the same `BLOB_BINARY` as above. On Linux
+the script uses GNOME Keyring on a private D-Bus session. On macOS use a
+disposable account with its login keychain unlocked. The Mac test creates a
+temporary locker and one Keychain entry for its random locker ID. It verifies
+`secret_mode = "keyring"`, the absence of `secret.key`, and decryption after a
+daemon restart. It then removes that entry, recovers into a fresh home using
+the phrase over stdin, restarts again, and verifies the original content.
+Cleanup removes the recreated entry and checks that it is gone. Record the OS,
+CPU, binary SHA-256 and result.
+
+Windows currently has only the SDK IPC client. A daemon is not implemented
+and Windows is not an MVP release blocker.
+
+### S3-compatible storage
 
 To reproduce MinIO conformance without relying on retired binary downloads:
 
