@@ -240,6 +240,7 @@ section.closer { padding-block: 90px 80px; }
 }
 @media (max-width: 370px) {
   .wrap { width: calc(100% - 32px); }
+  .links { gap: 12px; }
   .hero .eyebrow .label { display: table; margin: 0 auto 10px; }
   .brand .word { font-size: 22px; }
   .theme button { width: 28px; }
