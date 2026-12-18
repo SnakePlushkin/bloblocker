@@ -55,7 +55,6 @@ jobs:
         if: always()
   s3:
     env:
-      BLOB_TEST_RETRY_TRACES: ${{ runner.temp }}/s3-retry-traces
       JAVA_TOOL_OPTIONS: '-Xmx512m -XX:ActiveProcessorCount=1'
       TLA_JOBS: '1'
     strategy:
@@ -77,11 +76,15 @@ jobs:
           go-version: '1.26.8'
       - name: Test actual MinIO
         if: matrix.backend == 'minio'
+        env:
+          BLOB_TEST_RETRY_TRACES: ${{ runner.temp }}/s3-retry-traces
         run: |
           GOBIN="$RUNNER_TEMP/minio-bin" go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
           BLOB_TEST_S3_BINARY="$RUNNER_TEMP/minio-bin/minio" bash scripts/test-s3.sh
       - name: Test RustFS
         if: matrix.backend == 'rustfs'
+        env:
+          BLOB_TEST_RETRY_TRACES: ${{ runner.temp }}/s3-retry-traces
         run: bash scripts/test-s3.sh
       - uses: actions/setup-java@v4
         with:
