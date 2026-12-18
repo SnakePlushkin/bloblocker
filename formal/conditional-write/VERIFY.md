@@ -130,6 +130,10 @@ For either harness, require successful exit and its final PASS before counting
 a trace check. A failed run can leave a valid partial log; acceptance of that
 prefix does not validate the failed run. Always use fresh log folders.
 
+The runner supports AWS CLI v1 and v2. It uses `aws` from PATH; pass
+`--aws-cli /path/to/aws` to select another installation. CI runs the standalone
+runner with both versions against MinIO.
+
 For credential-free S3 checks, export MINIO_BINARY as the path of a MinIO executable:
 
 ```sh

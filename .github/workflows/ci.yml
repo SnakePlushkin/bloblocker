@@ -68,7 +68,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python3 -m pip install awscli
+      - name: Install AWS CLI v1 and locate v2
+        id: aws-cli
+        run: |
+          aws --version | grep '^aws-cli/2\.'
+          echo "v2=$(readlink -f "$(command -v aws)")" >> "$GITHUB_OUTPUT"
+          python3 -m pip install awscli==1.46.3
+          hash -r
+          aws --version | grep '^aws-cli/1\.'
       - run: cargo build -p blob-cli --locked
       - uses: actions/setup-go@v5
         if: matrix.backend == 'minio'
@@ -86,6 +93,18 @@ jobs:
         env:
           BLOB_TEST_RETRY_TRACES: ${{ runner.temp }}/s3-retry-traces
         run: bash scripts/test-s3.sh
+      - name: Test standalone runner with AWS CLI v1 and v2
+        if: matrix.backend == 'minio'
+        env:
+          AWS_CLI_V2: ${{ steps.aws-cli.outputs.v2 }}
+          AWS_DEFAULT_OUTPUT: text
+        run: |
+          python3 scripts/test-s3-retries.py --provider local \
+            --server-binary "$RUNNER_TEMP/minio-bin/minio" \
+            --binary target/debug/s3_retry --trace-dir "$RUNNER_TEMP/runner-v1"
+          python3 scripts/test-s3-retries.py --provider local --aws-cli "$AWS_CLI_V2" \
+            --server-binary "$RUNNER_TEMP/minio-bin/minio" \
+            --binary target/debug/s3_retry --trace-dir "$RUNNER_TEMP/runner-v2"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
