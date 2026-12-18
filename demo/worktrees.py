@@ -12,7 +12,8 @@ from e2e import BINARY, MCP
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="blob-worktrees-") as directory:
+    # Canonical macOS TMPDIR paths can exceed the Unix socket path limit.
+    with tempfile.TemporaryDirectory(prefix="blob-wt-", dir="/tmp") as directory:
         root = Path(directory).resolve()
         env = {**os.environ, "BLOB_HOME": str(root / "locker"), "BLOB_BINARY": BINARY}
         for key in ("BLOB_TOKEN", "BLOB_MASTER_SECRET", "BLOB_PASSPHRASE"):
