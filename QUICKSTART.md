@@ -46,11 +46,12 @@ restart. Keep the phrase and passphrase out of agent prompts and repository file
 
 ## Connect a client and its handoff skill
 
-Run either or both commands:
+Run the commands for your clients:
 
 ```sh
 blob connect claude-code --skill
 blob connect codex --skill
+blob connect opencode --skill
 ```
 
 Restart the selected clients. Registration installs the MCP connection and the
@@ -59,6 +60,13 @@ are backed up. Omitting `--skill` preserves the existing MCP-only behavior.
 
 Claude Code uses `~/.claude/skills/blob` (or `CLAUDE_CONFIG_DIR/skills/blob`). Codex
 uses `~/.agents/skills/blob`, independently of its `CODEX_HOME` config directory.
+OpenCode uses `~/.config/opencode/skills/blob` (respecting `XDG_CONFIG_HOME`).
+Its connector preserves JSON/JSONC comments and other settings, backs up changes,
+and detects an existing V1/V2 MCP layout or the installed CLI version. For a new
+config without an installed CLI it defaults to V2; `--opencode-format v1` or `v2`
+selects explicitly. Configuration goes to `OPENCODE_CONFIG` when set, otherwise
+`~/.config/opencode/opencode.jsonc` if present, or `opencode.json`. Existing
+project-level overrides still take precedence in OpenCode.
 `--skill-dir PATH` selects an explicit skills root and adds `blob/SKILL.md` below
 it. With `--config-file`, also supply `--skill-dir` so an isolated configuration
 cannot accidentally install a global skill. Other MCP clients can use
@@ -72,6 +80,8 @@ connection, use explicit `--scope` arguments or `--scope-preset safe`; see
 Personal skill locations follow the official
 [Codex skill documentation](https://learn.chatgpt.com/docs/build-skills) and
 [Claude Code skill documentation](https://code.claude.com/docs/en/skills).
+OpenCode layouts follow its [V1](https://opencode.ai/v1/docs/mcp-servers/) and
+[V2](https://opencode.ai/docs/mcp-servers/) MCP documentation.
 
 ## Try a handoff
 
@@ -100,6 +110,29 @@ should supply `if_version` from the last read so another agent's work cannot be
 silently replaced. A missing or inaccessible artifact must be resolved before
 relying on it. A skill guides the agent; it does not guarantee that a model will
 invoke the tools correctly.
+
+## Parallel sessions and Git worktrees
+
+Start each agent in its own worktree, sharing the same locker. MCP checkpoints
+refresh `context.repo`, `branch`, `commit` (full HEAD SHA), `worktree` and `cwd`
+on every save. Custom context fields are retained. The repository is its origin
+URL with credentials, query and fragment removed, or its common Git directory
+when no usable origin exists. Linked worktrees therefore share repository identity
+while keeping their own branches and commits.
+
+Use distinct task IDs such as `app-auth` and `app-api` for independent work.
+Reuse the task ID when another agent takes over the same work. Resume the task,
+verify its recorded commit against the checkout, and update with `if_version`.
+Git handles source commits, pushes and merges; Blob records task state and evidence.
+A checkpoint does not save uncommitted changes or guarantee a clean worktree.
+
+By default discovery uses the MCP process's startup directory. `context.cwd` can
+select another existing directory inside its allowed roots. Omit it when moving
+a task to a new session's worktree. Set `auto_context: false` to preserve supplied
+context for another checkout. Detached checkouts record `branch: "HEAD"`; unborn
+branches omit `commit`. Outside Git, or if Git is unavailable or times out, only
+`cwd` and custom fields remain. Discovery is local and bounded to two seconds.
+The Python SDK and direct IPC keep their explicit-context behavior.
 
 ## Add remote storage when needed
 

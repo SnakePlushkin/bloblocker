@@ -151,7 +151,7 @@ Sorted by `updated_at` descending.
 
 Description: Save explicit task state for another agent to resume, with pinned artifact versions. Use `if_version` when updating an existing checkpoint.
 
-Input (also the stored checkpoint document format):
+Input (task fields form the stored checkpoint document):
 ```json
 {
   "type": "object",
@@ -167,7 +167,8 @@ Input (also the stored checkpoint document format):
     "decisions":   { "type": "array", "items": { "type": "object", "properties": { "decision": {"type":"string"}, "reason": {"type":"string"} }, "required": ["decision"] } },
     "open_questions": { "type": "array", "items": { "type": "string" } },
     "artifacts":   { "type": "array", "items": { "type": "object", "properties": { "uri": {"type":"string"}, "description": {"type":"string"} }, "required": ["uri"] } },
-    "context":     { "type": "object", "properties": { "repo": {"type":"string"}, "branch": {"type":"string"}, "cwd": {"type":"string"} }, "additionalProperties": { "type": "string" } },
+    "context":     { "type": "object", "properties": { "repo": {"type":"string"}, "branch": {"type":"string"}, "cwd": {"type":"string"}, "commit": {"type":"string"}, "worktree": {"type":"string"} }, "additionalProperties": { "type": "string" } },
+    "auto_context": { "type": "boolean", "default": true },
     "if_version":  { "type": "integer", "minimum": 0 }
   },
   "required": ["task", "status", "summary", "next_action"]
@@ -175,6 +176,21 @@ Input (also the stored checkpoint document format):
 ```
 
 Output: `{ "uri", "task", "version", "created_at" }`.
+
+The MCP server refreshes `context.repo`, `branch`, `commit`, `worktree` and `cwd`
+from its own working directory on each save, preserving custom context fields.
+An explicit `context.cwd` selects an existing directory inside the server's allowed
+roots. Origin URLs have user information, query and fragment stripped; without a
+usable origin, `repo` is the common Git directory shared by linked worktrees.
+Detached HEAD records `branch: "HEAD"`; an unborn branch has no `commit`.
+Missing Git/non-repositories/timeouts leave only `cwd` and custom fields, removing
+stale Git metadata. This is a best-effort observation, not an atomic Git snapshot
+or a record of uncommitted changes. Discovery has a two-second total timeout and
+performs no network or worktree-content scan.
+
+Set `auto_context: false` to preserve manually supplied context. This flag is
+consumed by MCP; direct IPC and Python callers continue to supply context explicitly.
+See the [worktree workflow](../QUICKSTART.md#parallel-sessions-and-git-worktrees).
 
 Stored as object `name = <task>` in `namespace`, `content_type = application/vnd.blob.checkpoint+json`, tags `["checkpoint", "status:<status>"]`. Artifact URIs are validated to exist and be readable by the caller; missing ones fail with `invalid_argument` naming them. Before saving, each artifact URI is canonicalized and pinned to its explicit version, or the current version observed during validation when no version was given. Pass the version returned by `blob_put` or `blob_get` explicitly to identify exactly the evidence you used, even if another writer updates it before checkpointing.
 
@@ -248,6 +264,6 @@ Older checkpoints with unversioned references remain readable: their references 
 }
 ```
 
-`schema`, `written_by` and `created_at` are set by lockerd. The format holds explicit task state, decisions, evidence and artifacts. It never asks for private model reasoning. Publish this schema as `spec/checkpoint.schema.json`.
+`schema`, `written_by` and `created_at` are set by lockerd. The format holds explicit task state, decisions, evidence and artifacts. It never asks for private model reasoning. The stored schema is [checkpoint.schema.json](checkpoint.schema.json).
 
 ---

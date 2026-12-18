@@ -83,13 +83,24 @@
       "type": "object",
       "properties": {
         "repo": {
-          "type": "string"
+          "type": "string",
+          "description": "Sanitized origin URL, or common Git directory when no usable origin is configured."
         },
         "branch": {
-          "type": "string"
+          "type": "string",
+          "description": "Current branch, or HEAD for a detached checkout."
         },
         "cwd": {
-          "type": "string"
+          "type": "string",
+          "description": "Working directory; MCP resolves an explicit path within allowed roots."
+        },
+        "commit": {
+          "type": "string",
+          "description": "Full Git HEAD object ID; absent before the first commit."
+        },
+        "worktree": {
+          "type": "string",
+          "description": "Absolute root of this Git worktree."
         }
       },
       "additionalProperties": {

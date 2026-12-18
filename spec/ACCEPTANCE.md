@@ -10,11 +10,17 @@ On each Linux/macOS machine, build or download the matching archive and checksum
 scripts/install.sh dist/blob-TARGET.tar.gz /tmp/blob-acceptance
 export BLOB_BINARY=/tmp/blob-acceptance/bin/blob
 python3 demo/e2e.py
+python3 demo/worktrees.py
 python3 -m venv /tmp/blob-sdk-acceptance
 /tmp/blob-sdk-acceptance/bin/pip install dist/MATCHING_WHEEL.whl pytest
 /tmp/blob-sdk-acceptance/bin/python -m pytest -q python/tests
 python3 demo/clients.py
 ```
+
+The worktree check runs three independent MCP processes against one locker and
+validates Git context, handoffs, concurrent checkpoint updates, and V1/V2 OpenCode
+configuration. Set `BLOB_OPENCODE_BINARY` to an installed OpenCode 1.x executable
+to also check a real client connection with disposable configuration.
 
 The vendor CLI check requires installed Claude Code and Codex CLIs. It uses temporary registrations and does not invoke a model. The Inspector check requires Node 26.12.1 or another version accepted by Inspector 2.19.0:
 

@@ -7,6 +7,7 @@ use std::{
     path::PathBuf,
 };
 mod connect;
+mod opencode;
 mod recovery;
 mod skill;
 #[derive(Parser)]
@@ -26,6 +27,9 @@ enum Command {
     Init(Init),
     Connect {
         client: String,
+        /// OpenCode config format; otherwise detect existing config or installed CLI.
+        #[arg(long, value_enum)]
+        opencode_format: Option<opencode::Format>,
         #[arg(long)]
         scope: Vec<String>,
         #[arg(long)]
@@ -289,6 +293,7 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
         Command::Init(args) => return init(args, json_output).await.map(Some),
         Command::Connect {
             client,
+            opencode_format,
             scope,
             scope_preset,
             config_file,
@@ -310,6 +315,7 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
                 scope,
                 scope_preset.as_deref(),
                 config_file.as_deref(),
+                opencode_format,
             )
             .await?;
             if let Some(path) = skill_path
@@ -727,7 +733,9 @@ async fn init(args: Init, json_output: bool) -> Result<Value> {
     lockerd::config::private_write(&home.join("admin.token"), token.as_bytes())?;
     lockerd::start().await?;
     if !json_output {
-        println!("Locker created.\nNext: blob connect claude-code\n      blob connect codex");
+        println!(
+            "Locker created.\nNext: blob connect claude-code\n      blob connect codex\n      blob connect opencode"
+        );
     }
     let mut result = json!({"initialized":true,"recovered":args.recover,"locker_id":cfg.locker_id,"backend":cfg.backend,"daemon":"running"});
     if json_output && !args.recover {

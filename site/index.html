@@ -59,7 +59,7 @@
 
     <div class="compatibility wrap" aria-label="Client compatibility">
       <span class="compatibility-label">ONE LOCKER, MANY AGENTS</span>
-      <span>Claude Code</span><span>Codex</span><span>Other MCP clients</span><span>Python SDK</span>
+      <span>Claude Code</span><span>Codex</span><span>OpenCode</span><span>Other MCP clients</span><span>Python SDK</span>
     </div>
 
     <section id="handoff" class="handoff wrap" aria-labelledby="handoff-title">
@@ -142,8 +142,9 @@ cd blob
 cargo build --release -p blob-cli --locked
 export PATH="$PWD/target/release:$PATH"</code></pre></div>
           <div class="command-block"><div class="command-heading"><h3>Create your local locker</h3><button class="copy" type="button" data-copy-target="init-command" aria-label="Copy initialization command">Copy</button></div><pre><code id="init-command">blob init</code></pre><p class="command-note">Follow the recovery phrase checks in your terminal.</p></div>
-          <div class="command-block"><div class="command-heading"><h3>Connect either client, or both</h3><button class="copy" type="button" data-copy-target="connect-command" aria-label="Copy client connection commands">Copy</button></div><pre><code id="connect-command">blob connect claude-code --skill
-blob connect codex --skill</code></pre><p class="command-note">Restart the client. Ask it to use Blob to save or resume a task.</p></div>
+          <div class="command-block"><div class="command-heading"><h3>Connect your agents</h3><button class="copy" type="button" data-copy-target="connect-command" aria-label="Copy client connection commands">Copy</button></div><pre><code id="connect-command">blob connect claude-code --skill
+blob connect codex --skill
+blob connect opencode --skill</code></pre><p class="command-note">Restart the client. Ask it to use Blob to save or resume a task.</p></div>
         </div>
       </div>
       <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>

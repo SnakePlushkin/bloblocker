@@ -28,6 +28,7 @@ Blob keeps your files, findings, and next steps together so you can switch agent
 or sessions without starting over. Encrypted locally. Stored where you choose.
 
 - **Continue across agents:** five MCP tools and a bundled workflow skill save and resume explicit task state.
+- **Work across branches:** MCP checkpoints record the repository, worktree, branch and current commit for the next session.
 - **Keep the evidence:** checkpoints reference exact file versions; conditional writes detect conflicting edits.
 - **Own your storage:** use a local directory or your own S3-compatible bucket, with no Blob account or subscription.
 
@@ -47,9 +48,10 @@ export PATH="$PWD/target/release:$PATH"
 blob init
 blob connect claude-code --skill
 blob connect codex --skill
+blob connect opencode --skill
 ```
 
-Connect either client or both, then restart it. Save the recovery phrase privately;
+Connect the clients you use, then restart them. Save the recovery phrase privately;
 it restores your keys, not deleted storage. If an OS keyring is unavailable, Blob
 asks for a passphrase to protect the local key.
 

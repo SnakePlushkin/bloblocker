@@ -5,8 +5,8 @@ five MCP tools, and a typed Python SDK share versioned files and task checkpoint
 
 - Client-side encryption of content and metadata, with recovery from a 24-word phrase.
 - Scoped agent tokens, conditional writes, local rollback detection and retention controls.
-- Checkpoints that pin exact artifact revisions across agent sessions.
-- Bundled workflow skills for Claude Code and Codex, plus lossless Markdown import/export.
+- Checkpoints that pin exact artifact revisions and capture worktree, branch and HEAD.
+- Bundled workflow skills for Claude Code, Codex and OpenCode, plus lossless Markdown import/export.
 - Batched remote initialization and artifact validation with bounded concurrency.
 - Linux/macOS CLI archives and Python wheels, with a Cosign-signed checksum manifest.
 

@@ -4,6 +4,7 @@ use blob_ipc::{Error, Result};
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, model::*, service::RequestContext};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+mod git_context;
 pub fn tools() -> Vec<Tool> {
     [
         (
@@ -23,7 +24,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         (
             "blob_checkpoint",
-            "Save task state with version-pinned artifact references so another agent can resume it. Use if_version to protect concurrent updates.",
+            "Save task state with pinned artifacts and fresh Git repository, branch and HEAD from this worktree. Use if_version to protect concurrent updates; auto_context=false preserves manual context.",
             include_str!("../../../spec/blob_checkpoint.schema.json"),
         ),
         (
@@ -129,6 +130,47 @@ impl Server {
         }
         Ok(resolved)
     }
+    async fn checkpoint_context(&self, p: &mut Value) -> Result<()> {
+        let auto = p
+            .as_object_mut()
+            .ok_or_else(Error::internal)?
+            .remove("auto_context")
+            .map(|v| {
+                v.as_bool()
+                    .ok_or_else(|| Error::invalid("auto_context must be a boolean"))
+            })
+            .transpose()?
+            .unwrap_or(true);
+        if !auto {
+            return Ok(());
+        }
+        let context = p
+            .as_object_mut()
+            .ok_or_else(Error::internal)?
+            .entry("context")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(|| Error::invalid("context must be an object"))?;
+        let cwd = match context.get("cwd") {
+            None => self.roots[0].clone(),
+            Some(value) => {
+                let path = value
+                    .as_str()
+                    .ok_or_else(|| Error::invalid("context.cwd must be a string"))?;
+                let path = std::fs::canonicalize(self.roots[0].join(path))
+                    .map_err(|_| Error::invalid("context.cwd must be an existing directory"))?;
+                if !self.roots.iter().any(|root| path.starts_with(root)) {
+                    return Err(Error::new("forbidden", "context.cwd escapes allowed roots"));
+                }
+                if !path.is_dir() {
+                    return Err(Error::invalid("context.cwd must be a directory"));
+                }
+                path
+            }
+        };
+        git_context::refresh(context, &cwd).await;
+        Ok(())
+    }
     async fn execute(&self, name: &str, mut p: Value) -> Result<Value> {
         let method = match name {
             "blob_put" => "obj.put",
@@ -142,6 +184,9 @@ impl Server {
             return Err(Error::invalid("Tool arguments must be an object"));
         }
         let mut client = blob_client::Client::connect(self.token()?, true).await?;
+        if name == "blob_checkpoint" {
+            self.checkpoint_context(&mut p).await?;
+        }
         if name == "blob_put" {
             let source = p["source"].as_str().map(str::to_owned);
             if source.is_some() == p.get("content").is_some() {
@@ -291,6 +336,33 @@ mod tests {
                 "blob_resume"
             ]
         );
+    }
+    #[tokio::test]
+    async fn checkpoint_context_is_optional_and_confined_to_allowed_roots() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let server = Server {
+            token: None,
+            roots: vec![std::fs::canonicalize(root.path()).unwrap()],
+        };
+        let mut manual = json!({"auto_context": false, "context": {"repo": "remote", "cwd": "/another/machine", "commit": "manual"}});
+        server.checkpoint_context(&mut manual).await.unwrap();
+        assert_eq!(manual["context"]["commit"], "manual");
+        assert!(manual.get("auto_context").is_none());
+        let mut escaped = json!({"context": {"cwd": outside.path()}});
+        assert_eq!(
+            server
+                .checkpoint_context(&mut escaped)
+                .await
+                .unwrap_err()
+                .code,
+            "forbidden"
+        );
+        let mut invalid = json!({"auto_context": "false"});
+        assert!(server.checkpoint_context(&mut invalid).await.is_err());
+        let mut default = json!({});
+        server.checkpoint_context(&mut default).await.unwrap();
+        assert_eq!(default["context"]["cwd"], json!(server.roots[0]));
     }
     #[test]
     fn symlink_escape() {

@@ -9,9 +9,9 @@ pub fn destination(
     config_file: Option<&Path>,
     skill_dir: Option<&Path>,
 ) -> Result<PathBuf> {
-    if !["claude-code", "codex"].contains(&client) {
+    if !["claude-code", "codex", "opencode"].contains(&client) {
         return Err(Error::invalid(
-            "--skill supports claude-code and codex; other clients can use skills/blob/SKILL.md manually",
+            "--skill supports claude-code, codex and opencode; other clients can use skills/blob/SKILL.md manually",
         ));
     }
     let root = if let Some(path) = skill_dir {
@@ -31,6 +31,7 @@ pub fn destination(
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".claude"))
                 .join("skills"),
+            "opencode" => crate::opencode::config_dir()?.join("skills"),
             _ => home.join(".agents/skills"),
         }
     };

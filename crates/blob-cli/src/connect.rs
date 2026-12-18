@@ -19,15 +19,37 @@ pub async fn connect(
     mut scopes: Vec<String>,
     preset: Option<&str>,
     config_file: Option<&Path>,
+    opencode_format: Option<crate::opencode::Format>,
 ) -> Result<Value> {
-    if !["claude-code", "codex", "cursor", "claude-desktop", "print"].contains(&client) {
+    if ![
+        "claude-code",
+        "codex",
+        "opencode",
+        "cursor",
+        "claude-desktop",
+        "print",
+    ]
+    .contains(&client)
+    {
         return Err(Error::invalid(
-            "Unknown client; use claude-code, codex, cursor, claude-desktop or print",
+            "Unknown client; use claude-code, codex, opencode, cursor, claude-desktop or print",
         ));
     }
+    if opencode_format.is_some() && client != "opencode" {
+        return Err(Error::invalid(
+            "--opencode-format requires the opencode client",
+        ));
+    }
+    // Validate config before creating or revoking any connection token.
+    let opencode = if client == "opencode" {
+        Some(crate::opencode::Config::load(config_file, opencode_format).await?)
+    } else {
+        None
+    };
     // MCP environment values must be strings; OsString serializes as a platform-tagged map.
     let home = std::env::var_os("BLOB_HOME")
-        .map(|p| {
+        .map(|_| {
+            let p = blob_client::home()?.into_os_string();
             p.into_string().map_err(|_| {
                 Error::invalid("BLOB_HOME must be valid UTF-8 for MCP client configuration")
             })
@@ -90,6 +112,9 @@ pub async fn connect(
     let mut env = json!({"BLOB_TOKEN":token});
     if let Some(p) = &home {
         env["BLOB_HOME"] = json!(p);
+    }
+    if let Some(config) = opencode {
+        return config.write(&executable, env);
     }
     let server = json!({"command":executable,"args":["mcp"],"env":env});
     if client == "print" {
