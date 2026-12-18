@@ -108,28 +108,28 @@ revocation during an incomplete message.
 
 ## Next speed improvements
 
+The [artifact batching follow-up](ARTIFACT-PERFORMANCE.md) implements the first
+two priorities below and measures 1-, 10- and 100-artifact handoffs. The tables
+above remain the original `ebfe5b8` → `fb7efd5` measurements.
+
 With the current API, pass a known task ID to `blob_resume` instead of discovering
 tasks first. If discovery is needed and the namespace is known, provide that
 namespace to avoid scanning the others. Keep the daemon and MCP connection open
 across operations. These options already exist and require no format changes.
 
-These are proposals from the measured timings and current request paths, not
+The remaining proposals come from the measured timings and request paths, not
 measured promises of further speedup. Start with per-operation request counts and
 latency spans, then repeat larger workloads and at least 30 trials before setting
 tail-latency targets. Keep object names, credentials and content out of telemetry.
 
-1. **Batch work within checkpoint and resume calls.** Artifact validation currently
-   calls `stat` sequentially for each artifact, reloading namespace metadata each
-   time. Group artifacts by namespace, reuse one freshly authenticated namespace
-   snapshot within the request, and perform independent reads with bounded
-   concurrency. Benchmark 1, 10 and 100 artifacts and retain permission, expiry,
-   pruning, version-pinning and conflict tests.
-2. **Remove unrelated-object serialization.** `Engine::head` holds one observation
-   mutex across its network read. Separate observation ordering by object, then
-   fetch uncached listing heads concurrently. Keep same-object reads and writes
-   ordered so a late response cannot cause a false rollback report or weaken the
-   remembered version floor. Test mixed readers/writers and adversarial rollback
-   before adopting this change.
+1. **Batch work within checkpoint and resume calls — implemented.** Artifact
+   validation now groups fresh namespace metadata within the request and performs
+   independent head reads with bounded concurrency. Permission, expiry, pruning,
+   version-pinning and conflict checks remain in place.
+2. **Remove unrelated-object serialization — implemented.** Head observations are
+   ordered per object, and uncached listing heads load concurrently. Tests cover
+   delayed replies, lock-registry cleanup, concurrent writers, real rollback and
+   shared SQLite bookkeeping.
 3. **Reduce range-read round trips.** A range currently fetches a fixed header, the
    full header, the object size, and then each encrypted chunk sequentially.
    Return total size with the range response and coalesce adjacent encrypted

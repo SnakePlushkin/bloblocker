@@ -123,6 +123,12 @@ storage, AWS S3 and Cloudflare R2. Remote initialization improved from 9.90 to
 from 4.68 to 1.43 seconds and 5.77 to 1.50 seconds. It includes all samples, binary
 hashes, unchanged guarantees, limitations and reproduction commands.
 
+The [artifact batching follow-up](spec/ARTIFACT-PERFORMANCE.md) compares checkpoint
+and resume calls with 1, 10 and 100 references. With 100 artifacts, median
+checkpoint time fell from 32.10 to 2.95 seconds on AWS and 37.21 to 4.25 seconds
+on R2; resume fell from 31.95 to 2.77 seconds and 34.29 to 3.28 seconds. These
+are three paired trials per backend, with version pins and recovery checked.
+
 ## Trust and leakage
 
 The backend can see opaque object IDs, counts, padded sizes, access timing and network addresses. It cannot read plaintext content, namespace paths, object names, tags, author names or TTLs. Deletion by a malicious backend cannot be prevented. Rollback detection uses local SQLite state and starts fresh on a new device; it does not solve malicious forks across devices.

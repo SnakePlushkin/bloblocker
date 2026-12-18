@@ -1,19 +1,19 @@
 # MVP verification — updated 2026-12-18
 
-Current performance/native release checkpoint: `fb7efd5`; initial runtime checkpoint: `c62e3d0`. Local checks use Rust 1.100.1 on Linux x86_64. The dated follow-ups below preserve earlier results and distinguish them from current checks. These are executed checks, not a claim that all M0–M8 release gates are complete.
+Current runtime checkpoint: `091707e`; signed native release checkpoint: `fb7efd5`; initial runtime checkpoint: `c62e3d0`. Local checks use Rust 1.100.1 on Linux x86_64. The dated follow-ups below preserve earlier results and distinguish them from current checks. These are executed checks, not a claim that all M0–M8 release gates are complete.
 
 | Check | Result |
 |---|---|
 | Workspace fmt and Clippy, all targets, warnings denied | Pass |
-| Workspace Rust tests | 31 passed at `fb7efd5`; two default-ignored entries exercised separately as described below |
+| Workspace Rust tests | 36 passed at `091707e` on Linux and macOS; two default-ignored entries exercised separately as described below |
 | Dependency checks | `cargo deny check` passes advisories/licenses/bans/sources; `cargo audit` reports zero advisories across 381 packages; no waivers |
 | Local backend, memory backend and rejecting a backend that ignores CAS | Pass |
 | Cross-process local CAS | Pass, four processes produce exactly 800 increments |
 | Concurrent version writes | Pass, two engines produce 200 consecutive versions; eight callers of one engine produce 80 |
 | S3 conformance: RustFS 1.0.7 | Pass, including 1,001-key pagination and 800 concurrent CAS increments (68.24 s) |
 | S3 conformance: actual MinIO | Pass, official source commit `7aac2a2c5b7c` (3.40 s; repeated at 3.68 s with portable release acceptance) |
-| Live AWS S3 / Cloudflare R2 | Conformance passes on both; optimized CLI/MCP/recovery acceptance passes at `fb7efd5`, including initialization under 10 seconds |
-| Performance comparison | Three paired trials per local/AWS/R2 backend pass; [report and raw samples](PERFORMANCE.md) include exact builds and successful bucket cleanup |
+| Live AWS S3 / Cloudflare R2 | Conformance passes on both; optimized CLI/MCP/recovery acceptance passes at `091707e`, including initialization under 10 seconds |
+| Performance comparison | Three paired trials per local/AWS/R2 backend pass in both the [initial report](PERFORMANCE.md) and [artifact batching follow-up](ARTIFACT-PERFORMANCE.md); exact builds, all samples and successful bucket cleanup are recorded |
 | Installed optimized portable CLI/daemon/stdio MCP | Full local and MinIO flows pass |
 | Linux native keyring | Pass in private D-Bus/GNOME Keyring session: keyring mode, no plaintext key file, daemon restart and decryption |
 | Official MCP Inspector 2.19.0, Node 26.12.1 | Lists exactly five tools; put/get round-trip passes |
@@ -23,7 +23,7 @@ Current performance/native release checkpoint: `fb7efd5`; initial runtime checkp
 | Fresh Ubuntu 24.04 container | Archive installation, complete CLI/MCP flow and Python wheel import pass |
 | Linux release ELF dependencies | Both architectures require glibc no newer than 2.28; libc/libm/pthread/dl are the only system libraries required |
 | Release tools | Fourteen tests pass: offline/HTTPS installs, checksum failures, interrupted-copy preservation, active-daemon upgrades, upload ordering, draft retention, dirty-tree/overwrite refusal and manifest validation |
-| Remote workflows | Forgejo CI run 10 and native Linux release run 9 pass; runner preflight run 11 passes |
+| Remote workflows | GitHub CI run 50386023948 passes at `091707e` on Linux/macOS, MinIO and RustFS; earlier Forgejo CI run 10, native Linux release run 9 and runner preflight run 11 also pass |
 | Signed GitHub validation | Run 50379328942 passes at `fb7efd5`: native CLI acceptance on four targets, four wheel builds/imports, real Cosign signing and negative checks; downloaded signature and all 15 payload hashes independently verified |
 | Initial Windows MSVC SDK cross-check | Pass at initial implementation; no Windows daemon or runtime validation |
 | cargo-dist 0.34.0 plan | Pass, 11 planned artifacts; Forgejo installers/publication use the supplied scripts |
@@ -205,3 +205,37 @@ Actions issuer; all 15 manifest payloads match their hashes. The signed
 in [signed releases](SIGNED-RELEASES.md#executed-validation--2026-12-18).
 This manual run creates no public release or tag and does not replace the older
 private Forgejo candidate.
+
+## Batched artifact validation and concurrent observations — 2026-12-18
+
+[GitHub CI run 50386023948](https://github.com/tarnover/bloblocker/actions/runs/50386023948)
+passes at `091707e`: formatting, all-target Clippy with warnings denied, 36 Rust
+tests on both Linux and macOS, CLI/MCP acceptance, both SDK tests, dependency
+checks, and MinIO/RustFS conformance. Linux also passes its native keyring and MCP
+Inspector checks. Local optimized CLI/MCP acceptance and both SDK tests pass.
+
+Five new core tests verify grouped fresh metadata, at most eight concurrent head
+reads, exact result order, authenticated keyrings, missing and retained versions,
+expiry/deletion, delayed same-object replies, lock-registry reclamation, real
+rollback detection, cached listing and an independent SQLite writer. The full
+CLI/MCP flow now checks mixed permissions, duplicate references, descriptions and
+missing pinned versions in one batch. The SQLite regression reproduced the old
+deferred-transaction failure; reserving the observation write before reading its
+version floor fixes the failure while retaining the atomic comparison/update.
+The original concurrent MCP fixture workload also passes after the fix.
+
+Three alternating paired trials on each of local storage, AWS S3 and Cloudflare
+R2 compare `fb7efd5` with `091707e`. All 18 trials pass 1/10/100-reference checks,
+version pins after later edits, and recovery. For 100 artifacts, median checkpoint
+time falls from 32.10 to 2.95 s on AWS and 37.21 to 4.25 s on R2; resume falls
+from 31.95 to 2.77 s and 34.29 to 3.28 s. Local medians fall from 16.3 to 3.4 ms
+and 17.3 to 4.1 ms. The one-artifact R2 checkpoint is 2.8% slower in this run.
+The [report](ARTIFACT-PERFORMANCE.md) and
+[raw samples](artifact-performance-results.json) preserve the methodology,
+per-operation results, exact hashes and limits.
+
+The complete optimized CLI/MCP/recovery acceptance flow passes on both cloud
+providers at `091707e`, including mixed-permission batch cases. Initialization
+takes 4.06 s on AWS and 4.43 s on R2. All objects and both disposable buckets were
+deleted successfully. These binaries are local optimized builds; the signed
+native artifacts described above remain pinned to `fb7efd5`.
