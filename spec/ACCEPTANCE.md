@@ -47,7 +47,15 @@ No recovery phrases, credentials, tokens or private model output should be inclu
 
 ## Publish a reviewed candidate
 
-The remote is a private Forgejo repository. Its workflows live under `.forgejo/workflows`; the GitHub workflows are retained for a future mirror. Registered runners and Actions enablement are required. The native build workflow uploads artifacts to its run; collect all intended platforms into `dist/` before publishing a single candidate. Re-running a native build does not overwrite a release.
+Public GitHub candidates use the [signed release workflow](SIGNED-RELEASES.md).
+Manual runs validate the build and signing; version tags create draft releases
+after all checks pass. Review the draft before publishing.
+
+The existing private Forgejo repository remains a separate release destination.
+Its workflows live under `.forgejo/workflows`. Registered runners and Actions
+enablement are required. Collect all intended platforms into `dist/` before
+publishing a Forgejo candidate. These legacy artifacts are checksum-verified;
+they do not carry the GitHub workflow's Cosign identity.
 
 ```sh
 python3 scripts/publish-release.py v0.1.0-rc.1 --notes spec/RELEASE.md --dry-run

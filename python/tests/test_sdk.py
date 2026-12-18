@@ -1,13 +1,20 @@
-import base64,json,os,pathlib,subprocess
+import base64,json,os,pathlib,subprocess,sys,tempfile
 import pytest
 import bloblocker as bl
 
 @pytest.fixture(scope='module')
-def locker(tmp_path_factory):
- root=tmp_path_factory.mktemp('sdk');binary=str(pathlib.Path(os.environ.get('BLOB_BINARY','target/debug/blob')).resolve());os.environ['BLOB_HOME']=str(root/'home');os.environ['BLOB_BINARY']=binary;os.environ.pop('BLOB_TOKEN',None);os.environ.pop('BLOB_MASTER_SECRET',None)
- result=subprocess.run([binary,'init','--yes','--insecure-file-key','--json'],capture_output=True,text=True,timeout=20);assert result.returncode==0,result.stderr
- yield bl.connect()
- subprocess.run([binary,'daemon','stop','--json'],capture_output=True,timeout=10)
+def locker():
+ # macOS limits Unix socket paths to 104 bytes; pytest's nested temp path exceeds it.
+ with tempfile.TemporaryDirectory(prefix='blob-sdk-',dir='/tmp' if sys.platform=='darwin' else None) as temp, pytest.MonkeyPatch.context() as env:
+  root=pathlib.Path(temp);binary=str(pathlib.Path(os.environ.get('BLOB_BINARY','target/debug/blob')).resolve())
+  env.setenv('BLOB_HOME',str(root/'home'));env.setenv('BLOB_BINARY',binary)
+  for name in ('BLOB_TOKEN','BLOB_MASTER_SECRET','BLOB_PASSPHRASE'):env.delenv(name,raising=False)
+  try:
+   result=subprocess.run([binary,'init','--yes','--insecure-file-key','--json'],capture_output=True,text=True,timeout=20)
+   assert result.returncode==0,'Test locker initialization failed; return code '+str(result.returncode)
+   yield bl.connect()
+  finally:
+   subprocess.run([binary,'daemon','stop','--json'],capture_output=True,timeout=10)
 
 def test_examples(locker):
  r=locker.put('projects/symbiont','review.md','# Review\nFindings\n',tags=['security'],ttl='90d');assert r.version==1

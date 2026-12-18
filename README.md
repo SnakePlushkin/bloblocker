@@ -29,6 +29,10 @@ Start with [the quickstart](QUICKSTART.md): install, connect an agent with the b
 
 ## Install
 
+GitHub release automation builds native CLI archives and Python wheels, with a
+Cosign-signed checksum manifest. See [signed releases and verification](spec/SIGNED-RELEASES.md)
+for installation and verification commands once a candidate is published.
+
 Prebuilt candidates contain the CLI, sample app and demo instructions. Download the archive for your OS/CPU and its `.sha256` sidecar from the repository release once published, then run:
 
 ```sh
@@ -127,7 +131,7 @@ Locally built artifacts live under ignored `dist/`. Install a matching archive w
 scripts/install.sh dist/blob-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-The installer checks the SHA-256 sidecar before running or copying the binary. `scripts/install-release.sh VERSION` downloads a versioned archive from the existing Forgejo host after publication. Private downloads need a release read token. Forgejo native build and draft publication instructions are in [release acceptance](spec/ACCEPTANCE.md); GitHub workflows also cover Linux, macOS and Windows wheel builds. The Windows SDK contains the named-pipe IPC client; a native Windows daemon is still deferred.
+The offline installer checks the SHA-256 sidecar before running or copying the binary. `scripts/install-github-release.sh VERSION` verifies Cosign signatures and checksums for published GitHub releases. `scripts/install-release.sh VERSION` downloads older checksum-verified candidates from the Forgejo host; private downloads need a release read token. See [signed GitHub releases](spec/SIGNED-RELEASES.md) and [release acceptance](spec/ACCEPTANCE.md). The Windows SDK contains the named-pipe IPC client; a native Windows daemon is still deferred.
 
 `cargo deny check` and `cargo audit` pass after replacing the unmaintained dependency chains. See `DECISIONS.md` for the migration and verification evidence.
 

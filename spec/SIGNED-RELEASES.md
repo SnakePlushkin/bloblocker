@@ -1,0 +1,108 @@
+# Signed GitHub releases
+
+The `Signed release` workflow in `.github/workflows/release.yml` builds Linux and
+macOS CLI archives for x86_64 and ARM64, plus Linux, macOS universal2, and Windows
+Python wheels. Windows wheels contain the SDK client; there is no Windows daemon.
+
+It runs the existing CI suite, installs and exercises each CLI archive on its
+native runner, and imports each wheel. Signing waits for every job to pass.
+`scripts/release-manifest.py` rejects incomplete artifact sets and mismatched
+archive checksums, then records the source commit, workflow, and run URL in
+`release.json` and hashes all release payloads in `SHA256SUMS`.
+
+Cosign signs that manifest using GitHub Actions OIDC and Sigstore. No persistent
+signing key or repository secret is required. `SHA256SUMS.sigstore.json` contains
+the signature, certificate, and transparency-log evidence. Verification must
+check the exact workflow identity and issuer, then the downloaded artifact's
+hash. A checksum alone does not authenticate a release.
+
+## Run the workflow
+
+A manual run builds and signs artifacts without creating a release or tag:
+
+```sh
+gh workflow run release.yml --repo tarnover/bloblocker --ref main
+```
+
+Its signature identity ends in `@refs/heads/main`, and artifacts are available
+from the workflow run. These are validation builds, not versioned release assets.
+
+To prepare a versioned release, push a new `vMAJOR.MINOR.PATCH` tag, optionally
+with a prerelease suffix such as `-rc.2`, to the GitHub remote. The base version
+must match both `Cargo.toml` and `pyproject.toml`, and the commit must be on the
+history of `main`. The workflow creates a **draft** GitHub release only after all
+checks and signing succeed. It refuses to overwrite an existing release.
+Review the draft notes and assets before publishing through GitHub Releases.
+Do not move an existing release tag to different source.
+
+The public release includes CLI archives and sidecars, wheels,
+`install-github-release.sh`, `verify-release.sh`, `release.json`, `SHA256SUMS`,
+and `SHA256SUMS.sigstore.json`. Signing authenticates the bytes and workflow;
+macOS notarization and Apple Developer ID signing are separate and are not
+provided by this workflow.
+
+## Verify a downloaded artifact
+
+Install [Cosign 3 or newer](https://docs.sigstore.dev/cosign/system_config/installation/).
+Download the desired artifact, `SHA256SUMS`, and `SHA256SUMS.sigstore.json` from
+the same [GitHub release](https://github.com/tarnover/bloblocker/releases).
+Using the verifier from a trusted source checkout:
+
+```sh
+sh scripts/verify-release.sh v0.1.0-rc.2 downloads/blob-x86_64-unknown-linux-gnu.tar.gz
+```
+
+Replace the example version with the release you downloaded. The script requires
+the manifest and bundle beside the artifact. It accepts only this identity:
+
+```text
+https://github.com/tarnover/bloblocker/.github/workflows/release.yml@refs/tags/VERSION
+```
+
+The issuer must be `https://token.actions.githubusercontent.com`. Direct Cosign
+verification of the manifest is:
+
+```sh
+version=v0.1.0-rc.2
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/tarnover/bloblocker/.github/workflows/release.yml@refs/tags/$version" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+```
+
+Then verify the artifact's checksum against the authenticated manifest. The
+helper performs both steps and rejects absent or duplicate filename entries.
+Do not use a broad identity regular expression or skip transparency-log checks.
+
+## Install a published signed CLI
+
+From a trusted source checkout, with Cosign installed:
+
+```sh
+sh scripts/install-github-release.sh v0.1.0-rc.2
+```
+
+The installer selects the native Linux/macOS archive, verifies the signed
+manifest and verifier, checks the archive hash, and only then extracts and runs
+the binary. It installs atomically to `~/.local/bin/blob`; a second argument
+selects another prefix. It does not modify existing lockers. Restart an existing
+daemon when idle to use the new executable.
+
+The older `install-release.sh` and `publish-release.py` remain available for
+existing Forgejo candidates; they use checksum verification and do not claim
+GitHub OIDC signatures. PyPI and crates.io publishing are separate.
+
+## Validation
+
+```sh
+python3 scripts/test-signed-release.py
+shellcheck scripts/install-github-release.sh scripts/verify-release.sh
+actionlint .github/workflows/release.yml .github/workflows/ci.yml
+```
+
+The local tests mock HTTP and Cosign to exercise missing artifacts, tampering,
+identity enforcement, and preservation of an existing installation. The real
+GitHub signing job verifies its own bundle and checks rejection of a modified
+manifest and an incorrect identity using Cosign itself.
+
+References: [Sigstore blob signing](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/)
+and [signature verification](https://docs.sigstore.dev/cosign/verifying/verify/).

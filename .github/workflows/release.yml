@@ -1,11 +1,69 @@
-name: Build release artifacts
+name: Signed release
+
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate source and version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REPOSITORY" = 'tarnover/bloblocker'
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import os, re, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version']
+          sdk_version = tomllib.loads(Path('pyproject.toml').read_text())['project']['version']
+          assert version == sdk_version, 'Rust and Python versions must match'
+          tag = os.environ['GITHUB_REF_NAME']
+          if os.environ['GITHUB_REF_TYPE'] == 'tag':
+              match = re.fullmatch(r'v(\d+\.\d+\.\d+)(?:-[A-Za-z0-9.-]+)?', tag)
+              assert match and match[1] == version, 'Release tag must match the package version'
+              version = tag
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('version=' + version + '\n')
+          PY
+          if [ "$GITHUB_REF_TYPE" = tag ] && gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace its assets.' >&2
+            exit 1
+          fi
+      - name: Release tooling checks
+        run: python3 scripts/test-signed-release.py
+
+  quality:
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   binaries:
+    needs: preflight
+    timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -17,33 +75,43 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
-        if: runner.os == 'Linux'
         with:
           python-version: '3.12'
       - if: runner.os == 'Linux'
         run: |
           python3 -m pip install ziglang==0.17.1 cargo-zigbuild==0.25.0
-          rustup target add '${{ matrix.target }}'
-          cargo zigbuild --release -p blob-cli --locked --target '${{ matrix.target }}.2.28'
+          rustup target add "$RELEASE_TARGET"
+          cargo zigbuild --release -p blob-cli --locked --target "$RELEASE_TARGET.2.28"
       - if: runner.os != 'Linux'
         run: cargo build --release -p blob-cli --locked
-      - run: bash scripts/package.sh '${{ matrix.target }}'
-      - run: scripts/install.sh 'dist/blob-${{ matrix.target }}.tar.gz' "$RUNNER_TEMP/blob-install"
-      - run: python3 scripts/test-release.py
+      - run: bash scripts/package.sh "$RELEASE_TARGET"
+      - run: sh scripts/install.sh "dist/blob-$RELEASE_TARGET.tar.gz" "$RUNNER_TEMP/blob-install"
       - run: python3 demo/e2e.py
         env:
           BLOB_BINARY: ${{ runner.temp }}/blob-install/bin/blob
+      - if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: python3 scripts/test-release.py
       - uses: actions/upload-artifact@v4
         with:
-          name: blob-${{ matrix.target }}
+          name: release-cli-${{ matrix.target }}
           path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   wheels:
+    needs: preflight
+    timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -56,7 +124,9 @@ jobs:
             target: x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -64,10 +134,113 @@ jobs:
         with:
           target: ${{ matrix.target }}
           args: --release --locked --out dist
-          manylinux: "2_28"
+          manylinux: '2_28'
       - run: python -m pip install --no-index --find-links dist blob-locker
       - run: python -c "import bloblocker; assert callable(bloblocker.connect)"
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel-${{ matrix.os }}
+          name: release-wheel-${{ matrix.os }}
           path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 14
+
+  sign:
+    needs: [preflight, quality, binaries, wheels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Prepare release manifest
+        run: |
+          python3 scripts/release-manifest.py --directory dist \
+            --version "$RELEASE_VERSION" --commit "$GITHUB_SHA" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4, Cosign v3.1.5
+      - name: Sign and verify release manifest
+        run: |
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/SHA256SUMS
+          (cd dist && sha256sum --check SHA256SUMS)
+      - name: Reject modified content and incorrect identities
+        run: |
+          cp dist/SHA256SUMS "$RUNNER_TEMP/modified-manifest"
+          printf '\nmodified\n' >> "$RUNNER_TEMP/modified-manifest"
+          if cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$RUNNER_TEMP/modified-manifest"; then
+            echo 'Modified manifest unexpectedly verified.' >&2
+            exit 1
+          fi
+          if cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-identity https://github.com/example/incorrect/.github/workflows/release.yml@refs/heads/main \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/SHA256SUMS; then
+            echo 'Incorrect identity unexpectedly verified.' >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-release
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Summarize result
+        run: |
+          {
+            printf 'Signed release artifacts for %s at %s.\n\n' "$RELEASE_VERSION" "$GITHUB_SHA"
+            printf 'Certificate identity: https://github.com/%s\n\n' "$GITHUB_WORKFLOW_REF"
+            printf 'Manual branch runs produce downloadable build artifacts. Version tags also create a draft GitHub release.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-release
+          path: dist
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify downloaded assets
+        run: |
+          cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/tarnover/bloblocker/.github/workflows/release.yml@refs/tags/$GITHUB_REF_NAME" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/SHA256SUMS
+          (cd dist && sha256sum --check SHA256SUMS)
+          for artifact in dist/*.tar.gz dist/*.whl; do
+            sh scripts/verify-release.sh "$GITHUB_REF_NAME" "$artifact"
+          done
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace its assets.' >&2
+            exit 1
+          fi
+          flags=(--draft --verify-tag --latest=false)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "blob.locker $GITHUB_REF_NAME" --notes-file spec/RELEASE.md "${flags[@]}"

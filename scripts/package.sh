@@ -18,12 +18,14 @@ cp LICENSE NOTICE README.md QUICKSTART.md SECURITY.md DECISIONS.md "$stage/blob-
 mkdir -p "$stage/blob-$target/spec" "$stage/blob-$target/demo"
 cp spec/FORMAT.md spec/MCP.md spec/ACCEPTANCE.md spec/RELEASE.md spec/VERIFICATION.md spec/checkpoint.schema.json "$stage/blob-$target/spec/"
 cp spec/STORAGE.md "$stage/blob-$target/spec/"
+cp spec/SIGNED-RELEASES.md "$stage/blob-$target/spec/"
 cp -R spec/comparisons "$stage/blob-$target/spec/"
 cp -R skills "$stage/blob-$target/"
 cp -R demo/sample-app "$stage/blob-$target/demo/"
 cp demo/demo.md "$stage/blob-$target/demo/"
 mkdir -p "$stage/blob-$target/scripts"
 cp scripts/install.sh scripts/install-release.sh "$stage/blob-$target/scripts/"
+cp scripts/install-github-release.sh scripts/verify-release.sh "$stage/blob-$target/scripts/"
 tar -C "$stage" -czf "dist/blob-$target.tar.gz" "blob-$target"
 if command -v sha256sum >/dev/null; then
   (cd dist && sha256sum "blob-$target.tar.gz" > "blob-$target.tar.gz.sha256")
