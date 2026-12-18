@@ -8,6 +8,7 @@ import select
 import subprocess
 import tempfile
 import termios
+import time
 
 
 def check_recovery_display(binary):
@@ -29,14 +30,28 @@ def check_recovery_display(binary):
                     stdout=slave if slave is not None else subprocess.PIPE,
                     stderr=subprocess.PIPE, text=True,
                 )
-                output, _ = process.communicate(timeout=30)
-                assert process.returncode == 0, 'Display initialization failed'
                 if slave is not None:
-                    # Keep the slave open until output is drained; no EOF is needed.
+                    # Drain while the child runs: macOS PTYs can fill before
+                    # init exits. Also drain stderr so neither pipe can block.
                     chunks = []
+                    deadline = time.monotonic() + 30
+                    readers = [master, process.stderr.fileno()]
+                    while process.poll() is None:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError('Display initialization timed out')
+                        for fd in select.select(readers, [], [], 0.1)[0]:
+                            data = os.read(fd, 65536)
+                            if fd == master:
+                                chunks.append(data)
+                            elif not data:
+                                readers.remove(fd)
+                    # Keep the slave open until output is drained; no EOF is needed.
                     while select.select([master], [], [], 0)[0]:
                         chunks.append(os.read(master, 65536))
                     output = b''.join(chunks).decode()
+                else:
+                    output, _ = process.communicate(timeout=30)
+                assert process.returncode == 0, 'Display initialization failed'
                 lines = output.splitlines()
                 start = next(i for i, line in enumerate(lines) if line.startswith('┌'))
                 end = next(i for i, line in enumerate(lines) if line.startswith('└'))
