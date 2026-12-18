@@ -8,6 +8,7 @@ use std::{
 };
 mod connect;
 mod recovery;
+mod skill;
 #[derive(Parser)]
 #[command(
     name = "blob",
@@ -31,6 +32,12 @@ enum Command {
         scope_preset: Option<String>,
         #[arg(long)]
         config_file: Option<PathBuf>,
+        /// Install the bundled Blob handoff skill for this client.
+        #[arg(long)]
+        skill: bool,
+        /// Skills root directory; Blob adds blob/SKILL.md below it.
+        #[arg(long, requires = "skill")]
+        skill_dir: Option<PathBuf>,
     },
     Status,
     Put {
@@ -285,15 +292,35 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
             scope,
             scope_preset,
             config_file,
+            skill,
+            skill_dir,
         } => {
+            let skill_path = if skill {
+                Some(skill::destination(
+                    &client,
+                    config_file.as_deref(),
+                    skill_dir.as_deref(),
+                )?)
+            } else {
+                None
+            };
             lockerd::start().await?;
-            connect::connect(
+            let mut connected = connect::connect(
                 &client,
                 scope,
                 scope_preset.as_deref(),
                 config_file.as_deref(),
             )
-            .await?
+            .await?;
+            if let Some(path) = skill_path
+                && connected["configured"] == true
+            {
+                connected["skill"] = skill::install(&path)?;
+                connected["next"] = json!(
+                    "Restart the agent client, then ask it to use Blob to save or resume a task."
+                );
+            }
+            connected
         }
         Command::Status => rpc("admin.status", json!({})).await?,
         Command::Put {

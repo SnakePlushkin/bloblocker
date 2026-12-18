@@ -1,0 +1,109 @@
+# Start locally, then connect your agents
+
+Blob stores encrypted files and explicit task checkpoints. Local storage is the
+default; S3-compatible storage is the only remote backend. You can use a local
+locker without a cloud account or a Blob subscription.
+
+## Install
+
+For a source checkout, build with the Rust version required in `Cargo.toml`:
+
+```sh
+cargo build --release -p blob-cli --locked
+export PATH="$PWD/target/release:$PATH"
+blob --version
+```
+
+For a release candidate, download the archive matching your OS and architecture
+and its `.sha256` sidecar. From this repository, run
+`sh scripts/install.sh /path/to/blob-TARGET.tar.gz`. From an extracted candidate,
+use its bundled `scripts/install.sh` with the original archive. The installer
+checks the archive before running the binary and installs into `~/.local/bin`:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+blob --version
+```
+
+For upgrades, repeat the installer. A failed copy preserves the old installation;
+running daemons keep their current executable until restarted. When your agent
+sessions are idle, run `blob daemon stop` followed by `blob daemon start` to use
+the updated daemon, then restart the clients. Do not run `blob init` again for an
+existing locker. Published release availability and native platform checks are
+recorded in [verification](spec/VERIFICATION.md).
+
+## Create a local locker
+
+```sh
+blob init
+blob doctor
+```
+
+Write down the recovery phrase privately and answer the two word checks. It
+restores keys, not deleted storage. If no OS keyring is available, Blob asks for
+a passphrase to protect the local key; `blob daemon start` unlocks it after a
+restart. Keep the phrase and passphrase out of agent prompts and repository files.
+
+## Connect a client and its handoff skill
+
+Run either or both commands:
+
+```sh
+blob connect claude-code --skill
+blob connect codex --skill
+```
+
+Restart the selected clients. Registration installs the MCP connection and the
+bundled `blob` skill. Repeating it is safe; changed configuration and skill files
+are backed up. Omitting `--skill` preserves the existing MCP-only behavior.
+
+Claude Code uses `~/.claude/skills/blob` (or `CLAUDE_CONFIG_DIR/skills/blob`). Codex
+uses `~/.agents/skills/blob`, independently of its `CODEX_HOME` config directory.
+`--skill-dir PATH` selects an explicit skills root and adds `blob/SKILL.md` below
+it. With `--config-file`, also supply `--skill-dir` so an isolated configuration
+cannot accidentally install a global skill. Other MCP clients can use
+`blob connect print` and the bundled skill instructions manually.
+
+Skill installation does not change client approval settings or tool permissions.
+Connections retain the existing default `**:rw` token scopes. To restrict a
+connection, use explicit `--scope` arguments or `--scope-preset safe`; see
+[storage and tokens](README.md#storage-and-tokens).
+
+Personal skill locations follow the official
+[Codex skill documentation](https://learn.chatgpt.com/docs/build-skills) and
+[Claude Code skill documentation](https://code.claude.com/docs/en/skills).
+
+## Try a handoff
+
+Ask the first agent:
+
+> Use Blob to review this project's README and identify one useful improvement.
+> Save the findings in projects/my-project as readme-review.md. Checkpoint the task
+> as readme-review, leaving implementation for another session.
+
+In a fresh agent session, ask:
+
+> Use Blob to resume readme-review. Read the saved artifact version, make the
+> proposed improvement if it fits my request, verify it, and checkpoint the result.
+
+Inspect the saved state:
+
+```sh
+blob ckpt show readme-review
+blob ls projects/my-project
+blob log projects/my-project/readme-review.md
+```
+
+The checkpoint records the author and exact artifact revisions. New checkpoint
+references are pinned even when the caller supplies an unversioned URI. Updates
+should supply `if_version` from the last read so another agent's work cannot be
+silently replaced. A missing or inaccessible artifact must be resolved before
+relying on it. A skill guides the agent; it does not guarantee that a model will
+invoke the tools correctly.
+
+## Add remote storage when needed
+
+See the [provider matrix and S3 setup](spec/STORAGE.md). Keep using the local
+locker until remote storage is useful. S3 setup creates a separate locker with
+a separate `BLOB_HOME`; changing a backend setting is not a migration command.
+Drive and other file-sync services are not live Blob backends.

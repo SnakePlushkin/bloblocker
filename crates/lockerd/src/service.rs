@@ -47,9 +47,11 @@ pub fn put_result(o: &Object) -> Value {
     json!({"uri":o.uri,"id":o.uri.rsplit('/').next(),"version":o.entry.version,"size":o.entry.meta.plaintext_len,"approx_tokens":o.entry.meta.approx_tokens,"encrypted":true,"created_at":o.entry.meta.created_at,"expires_at":o.entry.meta.expires_at})
 }
 fn summary(uri: &str, h: &blob_format::Head) -> Value {
-    let e = &h.current;
+    entry_summary(uri, &h.current, h.versions.len())
+}
+fn entry_summary(uri: &str, e: &blob_format::Entry, versions: usize) -> Value {
     let m = &e.meta;
-    json!({"uri":uri,"name":m.name,"version":e.version,"size":m.plaintext_len,"approx_tokens":m.approx_tokens,"content_type":m.content_type,"tags":m.tags,"updated_at":m.created_at,"written_by":m.written_by,"expires_at":m.expires_at,"deleted":m.deleted,"versions":h.versions.len(),"sha256":hex::encode(m.sha256)})
+    json!({"uri":uri,"name":m.name,"version":e.version,"size":m.plaintext_len,"approx_tokens":m.approx_tokens,"content_type":m.content_type,"tags":m.tags,"updated_at":m.created_at,"written_by":m.written_by,"expires_at":m.expires_at,"deleted":m.deleted,"versions":versions,"sha256":hex::encode(m.sha256)})
 }
 fn pair(v: &Value, k: &str) -> Result<Option<(u64, u64)>> {
     v.get(k)
@@ -438,16 +440,19 @@ impl State {
         }
         string(&p, "summary")?;
         string(&p, "next_action")?;
-        if let Some(artifacts) = p.get("artifacts") {
+        if let Some(artifacts) = p.get_mut("artifacts") {
             for artifact in artifacts
-                .as_array()
+                .as_array_mut()
                 .ok_or_else(|| Error::invalid("artifacts must be an array"))?
             {
-                let uri = string(artifact, "uri")?;
-                let r = ObjectRef::uri(uri)?;
+                let uri = string(artifact, "uri")?.to_owned();
+                let r = ObjectRef::uri(&uri)?;
                 who.require(&r.namespace, 'r')?;
                 match self.engine.stat(&r, false).await {
-                    Ok(_) => {}
+                    Ok((canonical, head)) => {
+                        let version = r.version.unwrap_or(head.current.version);
+                        artifact["uri"] = json!(format!("{canonical}@{version}"));
+                    }
                     Err(e) if e.code == "not_found" => {
                         return Err(Error::invalid(format!("Artifact does not exist: {uri}")));
                     }
@@ -516,7 +521,16 @@ impl State {
                     }
                     match self.engine.stat(&r, false).await {
                         Ok((uri, h)) => {
-                            let mut v = summary(&uri, &h);
+                            let entry = if let Some(version) = r.version {
+                                h.versions
+                                    .iter()
+                                    .find(|e| e.version == version)
+                                    .ok_or_else(Error::integrity)?
+                            } else {
+                                &h.current
+                            };
+                            let pinned = format!("{uri}@{}", entry.version);
+                            let mut v = entry_summary(&pinned, entry, h.versions.len());
                             v["exists"] = json!(true);
                             artifacts.push(v);
                         }

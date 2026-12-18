@@ -67,7 +67,8 @@
         "type": "object",
         "properties": {
           "uri": {
-            "type": "string"
+            "type": "string",
+            "description": "Canonical artifact URI pinned with @VERSION for newly saved checkpoints. Older checkpoints may contain unversioned references."
           },
           "description": {
             "type": "string"

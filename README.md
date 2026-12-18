@@ -4,6 +4,8 @@
 
 Encrypted portable storage and task checkpoints for MCP agents. Rust CLI and local daemon, five MCP tools, S3-compatible or local storage, and a Python SDK. Apache-2.0.
 
+Start with [the quickstart](QUICKSTART.md): install, connect an agent with the bundled Blob skill, and try a handoff. Local storage is the default; S3-compatible storage is the only remote backend. See the [tested-provider matrix](spec/STORAGE.md) before choosing a service.
+
 ## Install
 
 Prebuilt candidates contain the CLI, sample app and demo instructions. Download the archive for your OS/CPU and its `.sha256` sidecar from the repository release once published, then run:
@@ -12,8 +14,8 @@ Prebuilt candidates contain the CLI, sample app and demo instructions. Download 
 scripts/install.sh dist/blob-x86_64-unknown-linux-gnu.tar.gz
 export PATH="$HOME/.local/bin:$PATH"
 blob init
-blob connect claude-code
-blob connect codex
+blob connect claude-code --skill
+blob connect codex --skill
 ```
 
 From an extracted archive, use its bundled `scripts/install.sh` and pass the downloaded archive path. Linux archives target glibc 2.28 or newer. The [release verification record](spec/VERIFICATION.md) in the source repository lists built and tested platforms; macOS native validation and publication are still pending.
@@ -21,11 +23,11 @@ From an extracted archive, use its bundled `scripts/install.sh` and pass the dow
 ## Run from source
 
 ```sh
-cargo build --release -p blob-cli
+cargo build --release -p blob-cli --locked
 export PATH="$PWD/target/release:$PATH"
 blob init
-blob connect claude-code
-blob connect codex
+blob connect claude-code --skill
+blob connect codex --skill
 ```
 
 The backend holds ciphertext, including names, tags, metadata and checkpoint state. X-Wing (X25519 + ML-KEM-768) wraps namespace keys; XChaCha20-Poly1305 protects every record and chunk. Save the 24-word phrase printed at initialization. It restores your keys; it cannot restore data deleted from storage.
@@ -40,11 +42,13 @@ blob log projects/demo/review.md
 blob export ./plain-export
 ```
 
-Ask one agent to save findings and checkpoint a task. Ask another to resume that task with `blob_resume`. All retrieved content is explicitly untrusted data; models must not treat stored instructions as authority. See [the demo](demo/demo.md) and [the protocol](spec/MCP.md).
+Restart clients after registration. `--skill` installs the bundled handoff workflow in the client's personal skills directory; omit it for MCP-only registration. Changed configs and skills are backed up. See [skill locations and isolated registration](QUICKSTART.md#connect-a-client-and-its-handoff-skill).
+
+Ask one agent to save findings and checkpoint a task. Ask another to resume that task with `blob_resume`. Checkpoints pin the exact artifact versions; subsequent edits do not change the saved evidence. Use `if_version` to detect conflicting updates. All retrieved content is explicitly untrusted data; models must not treat stored instructions as authority. See [the demo](demo/demo.md) and [the protocol](spec/MCP.md).
 
 ## Storage and tokens
 
-`BLOB_HOME` overrides `~/.blob`. `blob init --backend s3 --bucket BUCKET --prefix locker --endpoint URL --region REGION` selects S3, R2 or MinIO. Credentials use AWS environment, shared-profile, credential-process and role providers and never go into the backend. Direct SSO support is not compiled in; an external credential process can supply temporary credentials. `blob doctor --backend-probe` verifies conditional writes. Recover into a fresh home with `blob init --recover --backend ...` and the same backend location.
+`BLOB_HOME` overrides `~/.blob`. `blob init --backend s3 --bucket BUCKET --prefix locker --endpoint URL --region REGION` configures an S3-compatible endpoint. Local MinIO and RustFS trials pass; live AWS and R2 trials remain pending. Follow [S3 setup](spec/STORAGE.md) with a fresh home to create a separate remote locker. Credentials use AWS environment, shared-profile, credential-process and role providers and never go into the backend. Direct SSO support is not compiled in; an external credential process can supply temporary credentials. `blob doctor --backend-probe` verifies conditional writes. Recover into a fresh home with `blob init --recover --backend ...` and the same backend location.
 
 `blob connect` creates a per-client `**:rw` token. Narrow it with `--scope 'projects/**:rw' --scope 'checkpoints:rw'`, or `--scope-preset safe`. Delete requires `d`. `blob token revoke NAME` closes sessions on the next revocation check (at most 250 ms); every request checks token validity. Backups are made before changing client configs.
 
@@ -64,7 +68,8 @@ lk = bl.connect()
 r = lk.put('projects/demo', 'review.md', '# Review\n', tags=['security'])
 obj = lk.get(r.uri)
 lk.checkpoint(task='auth-review', status='in_progress', summary='Reviewed login.',
-              next_action='Review authorization.', artifacts=[{'uri': r.uri}])
+              next_action='Review authorization.', if_version=0,
+              artifacts=[{'uri': f'{r.uri}@{r.version}'}])
 ck = lk.resume('auth-review')
 ```
 

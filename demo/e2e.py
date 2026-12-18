@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real CLI + daemon + stdio MCP acceptance checks; no cloud models needed."""
-import base64,json,os,pathlib,re,subprocess,sys,tempfile,time,select,tomllib
+import base64,hashlib,json,os,pathlib,re,subprocess,tempfile,time,select,tomllib
 from terminal import check_recovery_display
 BINARY=str(pathlib.Path(os.environ.get('BLOB_BINARY','target/debug/blob')).resolve())
 def assert_no_plaintext(data,needles,label):
@@ -76,6 +76,38 @@ def main():
    codex.tool('blob_checkpoint',ck)
    resumed=codex.tool('blob_resume',{'task':'auth-review'});assert [v['written_by'] for v in resumed['history']]==['codex','claude-code']
    assert not codex.tool('blob_resume',{})['checkpoints'];assert len(codex.tool('blob_resume',{'include_done':True})['checkpoints'])==1
+   # Checkpoint evidence must stay on the saved revision after later object edits.
+   evidence=claude.tool('blob_put',{'namespace':'projects/handoff','name':'evidence.md','content':'Original evidence','if_version':0})
+   pinned=evidence['uri']+'@1'
+   handoff={'task':'versioned-handoff','status':'in_progress','summary':'Review original evidence.','next_action':'Check the saved revision.','artifacts':[{'uri':evidence['uri']}],'if_version':0}
+   claude.tool('blob_checkpoint',handoff)
+   codex.tool('blob_put',{'namespace':'projects/handoff','name':'evidence.md','content':'New, longer evidence from another writer','if_version':1})
+   loaded=codex.tool('blob_resume',{'task':'versioned-handoff'})
+   assert loaded['checkpoint']['artifacts'][0]['uri']==pinned
+   artifact=loaded['artifacts'][0]
+   assert artifact['uri']==pinned and artifact['version']==1 and artifact['size']==len('Original evidence')
+   assert artifact['written_by']=='claude-code' and artifact['sha256']==hashlib.sha256(b'Original evidence').hexdigest()
+   assert codex.tool('blob_get',{'uri':artifact['uri']})['content']=='Original evidence'
+   # Existing checkpoint documents may still have floating references.
+   legacy={**loaded['checkpoint'],'task':'legacy-handoff','artifacts':[{'uri':evidence['uri']}]}
+   claude.tool('blob_put',{'namespace':'checkpoints','name':'legacy-handoff','content':json.dumps(legacy),'content_type':'application/vnd.blob.checkpoint+json','tags':['checkpoint','status:in_progress'],'if_version':0})
+   previous=codex.tool('blob_resume',{'task':'legacy-handoff'})
+   assert previous['checkpoint']['artifacts'][0]['uri']==evidence['uri']
+   assert previous['artifacts'][0]['uri']==evidence['uri']+'@2' and previous['artifacts'][0]['version']==2
+   handoff.update(status='done',if_version=1,artifacts=[{'uri':pinned}])
+   assert codex.tool('blob_checkpoint',handoff)['version']==2
+   claude.tool('blob_checkpoint',handoff,error='conflict')
+   assert codex.tool('blob_resume',{'task':'versioned-handoff'})['version']==2
+   reader_token=cli('token','create','--name','checkpoint-reader','--scope','checkpoints:r')['token']
+   reader=MCP(env,cwd,reader_token);clients.append(reader)
+   inaccessible=reader.tool('blob_resume',{'task':'versioned-handoff'})['artifacts'][0]
+   assert inaccessible=={'uri':pinned,'exists':False,'accessible':False}
+   cli('ns','config','projects/handoff','--max-versions','1')
+   codex.tool('blob_put',{'namespace':'projects/handoff','name':'evidence.md','content':'Third revision','if_version':2})
+   missing=codex.tool('blob_resume',{'task':'versioned-handoff'})
+   assert missing['checkpoint']['artifacts'][0]['uri']==pinned and missing['artifacts'][0]=={'uri':pinned,'exists':False}
+   handoff['if_version']=2
+   codex.tool('blob_checkpoint',handoff,error='invalid_argument')
    ck['artifacts']=[{'uri':'blob://projects/sample-app/blb_aaaaaaaaaaaaaaaa'}]
    codex.tool('blob_checkpoint',ck,error='invalid_argument')
    ranged=codex.tool('blob_get',{'uri':first['uri'],'bytes':[2,19]});assert ranged['content']==text.encode()[2:19].decode()
@@ -108,6 +140,25 @@ def main():
    assert generated['env']['BLOB_HOME']==str(home)
    assert all(isinstance(v,str) for v in generated['env'].values())
    assert not cli('connect','codex','--config-file',str(config))['changed']
+   skills=root/'skills';skill_path=skills/'blob/SKILL.md'
+   # Explicit alternate client configs cannot accidentally install into the user's home.
+   unchanged=config.read_bytes()
+   cli('connect','codex','--config-file',str(config),'--skill',code=2)
+   assert config.read_bytes()==unchanged
+   connected=cli('connect','codex','--config-file',str(config),'--skill','--skill-dir',str(skills))
+   assert connected['skill']['installed'] and connected['skill']['changed'] and pathlib.Path(connected['skill']['path'])==skill_path
+   bundled=skill_path.read_bytes();assert b'name: blob' in bundled
+   again=cli('connect','codex','--config-file',str(config),'--skill','--skill-dir',str(skills))
+   assert not again['changed'] and not again['skill']['changed']
+   skill_path.write_text('Locally customized skill')
+   upgraded=cli('connect','codex','--config-file',str(config),'--skill','--skill-dir',str(skills))
+   assert pathlib.Path(upgraded['skill']['backup']).read_text()=='Locally customized skill' and skill_path.read_bytes()==bundled
+   claude_config=root/'claude.json'
+   assert cli('connect','claude-code','--config-file',str(claude_config),'--skill','--skill-dir',str(root/'claude-skills'))['skill']['installed']
+   cli('connect','cursor','--skill','--skill-dir',str(skills),code=2)
+   isolated={**env,'HOME':str(root/'agent-home'),'CODEX_HOME':str(root/'agent-config')}
+   default_skill=cli('connect','codex','--skill',custom_env=isolated)
+   assert pathlib.Path(default_skill['skill']['path'])==root/'agent-home/.agents/skills/blob/SKILL.md'
    assert 'unchanged-model' in config.read_text() and '[mcp_servers.blob]' in config.read_text()
    cursor=root/'cursor.json';cursor.write_text('{"other": 17, "mcpServers": {"existing": {"command": "keep"}}}')
    registered=cli('connect','cursor','--config-file',str(cursor));assert registered['configured'];assert json.loads(cursor.read_text())['other']==17

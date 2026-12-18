@@ -14,9 +14,12 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/blob-$target"
 cp "$binary" "$stage/blob-$target/blob"
-cp LICENSE NOTICE README.md SECURITY.md DECISIONS.md "$stage/blob-$target/"
+cp LICENSE NOTICE README.md QUICKSTART.md SECURITY.md DECISIONS.md "$stage/blob-$target/"
 mkdir -p "$stage/blob-$target/spec" "$stage/blob-$target/demo"
 cp spec/FORMAT.md spec/MCP.md spec/ACCEPTANCE.md spec/RELEASE.md spec/VERIFICATION.md spec/checkpoint.schema.json "$stage/blob-$target/spec/"
+cp spec/STORAGE.md "$stage/blob-$target/spec/"
+cp -R spec/comparisons "$stage/blob-$target/spec/"
+cp -R skills "$stage/blob-$target/"
 cp -R demo/sample-app "$stage/blob-$target/demo/"
 cp demo/demo.md "$stage/blob-$target/demo/"
 mkdir -p "$stage/blob-$target/scripts"

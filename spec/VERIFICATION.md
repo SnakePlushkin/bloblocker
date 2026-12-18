@@ -20,7 +20,7 @@ Initial runtime checkpoint: `c62e3d0`; subsequent release tooling and the MCP en
 | Fresh Debian Bookworm container | Offline archive installation, complete CLI/MCP flow and Python wheel import pass |
 | Fresh Ubuntu 24.04 container | Archive installation, complete CLI/MCP flow and Python wheel import pass |
 | Linux release ELF dependencies | Both architectures require glibc no newer than 2.28; libc/libm/pthread/dl are the only system libraries required |
-| Release tools | Twelve tests pass: offline/HTTPS installs, checksum failures, existing-install preservation, upload ordering, draft retention, dirty-tree/overwrite refusal and manifest validation |
+| Release tools | Fourteen tests pass: offline/HTTPS installs, checksum failures, interrupted-copy preservation, active-daemon upgrades, upload ordering, draft retention, dirty-tree/overwrite refusal and manifest validation |
 | Remote workflows | Forgejo CI run 10 and native Linux release run 9 pass; runner preflight run 11 passes |
 | Initial Windows MSVC SDK cross-check | Pass at initial implementation; no Windows daemon or runtime validation |
 | cargo-dist 0.34.0 plan | Pass, 11 planned artifacts; Forgejo installers/publication use the supplied scripts |
@@ -104,3 +104,38 @@ Three independent disposable MinIO trials compared the installed Linux release c
 The [Drive snapshot comparison](comparisons/drive.md) completed three repeats of three workloads for both Blob's stopped local store and rclone crypt, using the same real Drive connection and rclone transport. All 18 runs passed downloaded ciphertext, recovered plaintext, and checkpoint field checks. Rclone's median total times were 10.09 / 23.42 / 11.50 seconds versus Blob's 41.76 / 84.36 / 38.19 seconds for a four-file handoff, 32 small files, and an 8 MiB artifact. This is snapshot backup and recovery, not a native Blob Drive backend or concurrent live storage test.
 
 Final cleanup made the original harness exit nonzero: duplicate daemon stops were unnecessary, and the connection's restricted authorization rejected folder removal. A follow-up trashed every benchmark data file and verified that only empty directories and the ownership marker remain. No disposable daemon remains; the original backup configuration is unchanged. The corrected harness records partial cleanup and avoids duplicate stops; syntax and static checks pass. The report and raw results distinguish the executed harness from those later cleanup corrections. The remaining test folder needs removal through Drive's UI. Production code and release artifacts are unchanged.
+
+## Installation, agent skills and pinned handoffs — 2026-12-17
+
+Both installers now stage the replacement executable in its destination directory
+and rename it into place. An injected failing copy reproduced corruption of the
+previous installation before the fix; the corrected installers preserve it and
+remove their staging files. Fourteen release-tool checks pass, including offline
+and local-HTTPS upgrades while a disposable real Blob daemon is running. A fresh
+temporary archive of the updated Linux development binary also passes those
+checks and contains the quickstart, storage matrix and bundled skill. The existing
+draft release assets and checksum manifest were not replaced.
+
+`blob connect claude-code --skill` and `blob connect codex --skill` install the
+embedded workflow in the documented personal skill locations. The installed
+vendor CLIs recognize the generated MCP registrations. Tests cover default and
+explicit skill directories, isolated client homes, idempotence, backup of a
+customized skill, and rejection of ambiguous alternate-config installation. Real
+user configurations and skill files remain unchanged. The skill validator passes;
+this checks installation and protocol compatibility, not a new model-compliance
+or human usability trial.
+
+The old binary fails the new regression that requires a checkpoint's evidence to
+stay on its original revision after another writer edits the artifact. The updated
+daemon passes the full local and actual MinIO CLI/MCP flows, including automatic
+version pinning, explicit older references, matching size/hash/author metadata,
+legacy unversioned checkpoint reads, stale checkpoint conflicts, restricted
+readers, and pruned references without substitution of newer content. MinIO S3
+conformance also passes (3.59 s). Pinning preserves the reference, not indefinite
+retention of the content.
+
+Workspace formatting, all-target Clippy with warnings denied, all 23 Rust tests,
+the two installed Python SDK tests, shell/Python syntax checks and Python static
+checks pass. No new dependencies were introduced. Native macOS/ARM64 checks, live
+AWS/R2 trials, independent timed user trials and release publication remain the
+gates listed above.

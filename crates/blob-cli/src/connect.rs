@@ -1,7 +1,7 @@
 use blob_ipc::{Error, Result};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-fn backup(p: &Path) -> Result<Option<PathBuf>> {
+pub(crate) fn backup(p: &Path) -> Result<Option<PathBuf>> {
     if !p.exists() {
         return Ok(None);
     }

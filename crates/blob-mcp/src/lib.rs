@@ -23,12 +23,12 @@ pub fn tools() -> Vec<Tool> {
         ),
         (
             "blob_checkpoint",
-            "Save explicit task state so another agent can resume it.",
+            "Save task state with version-pinned artifact references so another agent can resume it. Use if_version to protect concurrent updates.",
             include_str!("../../../spec/blob_checkpoint.schema.json"),
         ),
         (
             "blob_resume",
-            "Find and load saved task state across agents.",
+            "Find and load saved task state across agents, with metadata for the exact referenced artifact versions. Check availability before relying on artifacts.",
             include_str!("../../../spec/blob_resume.schema.json"),
         ),
     ]

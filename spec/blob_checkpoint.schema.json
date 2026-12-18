@@ -71,7 +71,8 @@
         "type": "object",
         "properties": {
           "uri": {
-            "type": "string"
+            "type": "string",
+            "description": "Artifact URI, preferably with @VERSION from the read or write result. Unversioned references are pinned to the current version when validated."
           },
           "description": {
             "type": "string"
@@ -101,7 +102,8 @@
     },
     "if_version": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "Only write if the checkpoint still has this version. Use 0 to require a new task; reload and reconcile on conflict."
     }
   },
   "required": [
