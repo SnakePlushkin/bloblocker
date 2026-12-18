@@ -26,7 +26,7 @@ def run(args, env, endpoint):
     env["BLOB_TEST_S3_BUCKET"] = bucket
 
     def aws(*parts):
-        command = ["aws", "--no-cli-pager", "--cli-connect-timeout", "2",
+        command = ["aws", "--cli-connect-timeout", "2",
                    "--cli-read-timeout", "30"]
         if endpoint:
             command += ["--endpoint-url", endpoint]
