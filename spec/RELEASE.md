@@ -22,20 +22,6 @@ is `v0.1.0-rc.1`; the CLI and SDK package version is `0.1.0`.
 Then use the [quickstart](https://github.com/tarnover/bloblocker/blob/v0.1.0-rc.1/QUICKSTART.md)
 to create a locker and connect your agents. Keep the recovery phrase private.
 
-## Scope and remaining validation
-
-This is a prerelease. The independent Linux/macOS five-minute user trials remain
-pending. The cryptographic implementation has not had an independent audit.
-Windows includes the SDK client only; there is no Windows daemon or hosted service.
-Google Cloud Storage is incompatible with the current S3 backend's required write
-preconditions. No crates.io or PyPI publication is included.
-
-The [verification record](https://github.com/tarnover/bloblocker/blob/v0.1.0-rc.1/spec/VERIFICATION.md)
-records test scope. The [benchmarks](https://github.com/tarnover/bloblocker/blob/v0.1.0-rc.1/spec/PERFORMANCE.md)
-include all validated samples and an earlier incomplete DigitalOcean recovery run.
-
-Private vulnerability reports: security@thirdkey.ai.
-
 ## Automated validation
 
 [Release workflow](https://github.com/tarnover/bloblocker/actions/runs/50422030582)
