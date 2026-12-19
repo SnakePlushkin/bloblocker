@@ -2,6 +2,7 @@
 """Render the static site for GitHub project Pages or a custom domain. No dependencies."""
 import argparse
 import html
+import hashlib
 from pathlib import Path
 import re
 import shutil
@@ -38,6 +39,7 @@ def build(output, repository, site_url, base_path):
         raise ValueError('Social preview must be a PNG image')
     social_width, social_height = struct.unpack('>II', header[16:24])
     values = {
+        'STYLE_VERSION': hashlib.sha256((source / 'site.css').read_bytes()).hexdigest()[:12],
         'REPO_URL': html.escape(repository, quote=True),
         'CLONE_URL': html.escape(repository + '.git', quote=True),
         'DOCS_BASE': html.escape(repository + '/blob/main', quote=True),
