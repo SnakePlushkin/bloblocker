@@ -1,13 +1,19 @@
-# blob.locker v0.1.0-rc.1
+# blob.locker v0.1.0-rc.2
 
-Save files, findings and task checkpoints with one coding agent, then continue
-with another. Encrypted on your machine; stored locally or in your own S3 bucket.
+Security and reliability update.
 
-- Linux and macOS binaries for x86_64 and ARM64, plus a Python SDK.
-- Claude Code, Codex and OpenCode connectors with handoff skills.
-- Worktree-aware checkpoints, versioned files and conflict detection.
-- Tested with AWS S3, Cloudflare R2, DigitalOcean Spaces, Vultr, MinIO and RustFS.
-- Cosign-signed downloads.
+- Authenticate namespace keys, with migration for existing lockers.
+- Preserve append-only history and harden downloads, exports and credentials.
+- Narrow default agent permissions and improve macOS path handling.
+
+For existing lockers, pause all clients, back up trusted storage, upgrade every
+device and restart its daemon. Then run:
+
+```sh
+blob doctor --migrate-namespace-keys
+```
+
+Index freshness and listing completeness remain open; this is a release candidate.
 
 [Install and verify](https://github.com/tarnover/bloblocker/blob/main/spec/SIGNED-RELEASES.md)
 · [Quickstart](https://github.com/tarnover/bloblocker/blob/main/QUICKSTART.md)
