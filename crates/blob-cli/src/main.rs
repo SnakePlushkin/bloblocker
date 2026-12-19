@@ -194,6 +194,8 @@ enum TokenCommand {
     Revoke {
         name: String,
     },
+    /// Replace the local admin credential and revoke previous admin sessions.
+    RotateAdmin,
 }
 #[derive(Subcommand)]
 enum NsCommand {
@@ -493,6 +495,7 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
                 )
                 .await?
             }
+            TokenCommand::RotateAdmin => rpc("token.rotate_admin", json!({})).await?,
             TokenCommand::Ls => rpc("token.list", json!({})).await?,
             TokenCommand::Revoke { name } => rpc("token.revoke", json!({"name":name})).await?,
         },
@@ -524,6 +527,13 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
         Command::Phrase {
             command: PhraseCommand::Show,
         } => {
+            use std::io::IsTerminal;
+            if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+                return Err(Error::new(
+                    "forbidden",
+                    "Recovery phrase display requires an interactive terminal",
+                ));
+            }
             eprint!("Type 'show my phrase': ");
             std::io::stderr().flush().map_err(|_| Error::internal())?;
             let mut s = String::new();
@@ -730,7 +740,7 @@ async fn init(args: Init, json_output: bool) -> Result<Value> {
         None,
         true,
     )?;
-    lockerd::config::private_write(&home.join("admin.token"), token.as_bytes())?;
+    lockerd::config::save_admin(&cfg, &token)?;
     lockerd::start().await?;
     if !json_output {
         println!(

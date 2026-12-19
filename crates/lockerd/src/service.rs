@@ -195,6 +195,12 @@ impl State {
                     json!({"token":token,"name":identity.name,"id":identity.id,"scopes":identity.scopes}),
                 )
             }
+            "token.rotate_admin" => {
+                who.require_admin()?;
+                self.tokens
+                    .rotate_admin(|token| crate::config::save_admin(&self.config, token))?;
+                Ok(json!({"rotated":true}))
+            }
             "token.list" => {
                 who.require_admin()?;
                 self.tokens.list()

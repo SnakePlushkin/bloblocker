@@ -76,8 +76,9 @@ blob connect cursor
 
 These register MCP; `--skill` also installs the handoff skill for coding agents.
 Changed files are backed up.
-The default token scope is `**:rw`; use `--scope-preset safe` or explicit `--scope`
-arguments to restrict it. Client approval settings stay unchanged.
+Default scopes allow writes to `projects/**`, `checkpoints` and `getting-started`,
+and reads from `memory/**`. Use explicit `--scope`
+arguments to customize access. Client approval settings stay unchanged.
 
 For custom installations, `--skill-dir PATH` selects the skills root and is
 required with `--config-file`. OpenCode honors `OPENCODE_CONFIG` and detects

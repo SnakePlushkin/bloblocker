@@ -639,6 +639,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-sdk-s3",
+ "blob-fs",
  "bytes",
  "hex",
  "proptest",
@@ -678,11 +679,16 @@ dependencies = [
 name = "blob-client"
 version = "0.1.0"
 dependencies = [
+ "apple-native-keyring-store",
+ "blob-fs",
  "blob-ipc",
+ "dbus-secret-service-keyring-store",
  "directories",
+ "keyring-core",
  "serde",
  "serde_json",
  "tokio",
+ "windows-native-keyring-store",
 ]
 
 [[package]]
@@ -745,6 +751,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "blob-fs"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "blob-ipc"
 version = "0.1.0"
 dependencies = [
@@ -759,6 +773,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "blob-client",
+ "blob-fs",
  "blob-ipc",
  "rmcp",
  "serde",
@@ -2053,19 +2068,17 @@ dependencies = [
 name = "lockerd"
 version = "0.1.0"
 dependencies = [
- "apple-native-keyring-store",
  "base64 0.22.1",
  "blob-backend",
  "blob-client",
  "blob-core",
  "blob-crypto",
  "blob-format",
+ "blob-fs",
  "blob-ipc",
- "dbus-secret-service-keyring-store",
  "directories",
  "futures-util",
  "hex",
- "keyring-core",
  "proptest",
  "rpassword",
  "rusqlite",
@@ -2075,7 +2088,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
- "windows-native-keyring-store",
  "yaml_serde",
  "zeroize",
 ]

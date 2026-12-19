@@ -26,8 +26,8 @@ def main():
                                       env=env, stdin=subprocess.PIPE, stdout=log, stderr=log)
             daemon.stdin.write(b"disposable-test-keyring-password")
             daemon.stdin.close()
-            def cli(*args):
-                result = subprocess.run([BINARY, *args, "--json"], env=env, stdin=subprocess.DEVNULL,
+            def cli(*args, binary=BINARY):
+                result = subprocess.run([binary, *args, "--json"], env=env, stdin=subprocess.DEVNULL,
                                         capture_output=True, text=True, timeout=20)
                 assert result.returncode == 0, (args, result.stdout, result.stderr)
                 return json.loads(result.stdout)
@@ -41,15 +41,27 @@ def main():
                     time.sleep(.05)
                 else:
                     raise AssertionError("Private Secret Service did not start")
-                cli("init", "--yes")
+                legacy = os.environ.get("BLOB_TEST_LEGACY_BINARY")
+                cli("init", "--yes", binary=legacy or BINARY)
+                if legacy:
+                    assert (root / "locker/admin.token").exists()
+                    cli("daemon", "stop", binary=legacy)
+                    cli("daemon", "start")
                 config = tomllib.loads((root / "locker/config.toml").read_text())
                 assert config["secret_mode"] == "keyring"
+                assert not (root / "locker/admin.token").exists()
+                assert (root / "locker/admin.keyring").exists()
+                assert cli("token", "rotate-admin")["rotated"]
+                assert not (root / "locker/admin.token").exists()
                 assert not (root / "locker/secret.key").exists()
                 source = root / "note.txt"
                 source.write_text("Native keyring survives daemon restart.")
                 cli("put", "projects/keyring/note", str(source))
                 cli("daemon", "stop")
+                # Simulate an interrupted legacy unlink; restart must retry cleanup.
+                (root / "locker/admin.token").write_text("obsolete fixture")
                 cli("daemon", "start")
+                assert not (root / "locker/admin.token").exists()
                 assert cli("get", "projects/keyring/note")["content"] == source.read_text()
                 print("PASS: native Linux keyring init, no plaintext keyfile, daemon restart and encrypted data recovery")
             finally:

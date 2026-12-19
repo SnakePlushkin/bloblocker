@@ -79,6 +79,7 @@ impl Identity {
 }
 pub struct Tokens {
     db: Mutex<Connection>,
+    rotation: Mutex<()>,
 }
 fn random_text(n: usize) -> Result<String> {
     const SET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -99,7 +100,10 @@ impl Tokens {
         db.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| Error::internal())?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,name TEXT NOT NULL,hash BLOB NOT NULL,scopes TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,expires_at TEXT,revoked_at TEXT,last_used_at TEXT); CREATE UNIQUE INDEX IF NOT EXISTS live_name ON tokens(name) WHERE revoked_at IS NULL;").map_err(|_|Error::internal())?;
-        Ok(Self { db: Mutex::new(db) })
+        Ok(Self {
+            db: Mutex::new(db),
+            rotation: Mutex::new(()),
+        })
     }
     pub fn create(
         &self,
@@ -126,6 +130,32 @@ impl Tokens {
                 admin,
             },
         ))
+    }
+    /// Publish a valid replacement before revoking the old credential. On a
+    /// crash between those steps startup completes revocation from the saved token.
+    pub fn rotate_admin(&self, persist: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+        let _rotation = self.rotation.lock().map_err(|_| Error::internal())?;
+        let name = format!("admin-{}", random_text(16)?);
+        let (raw, _) = self.create(&name, vec![Scope::parse("**:rwd")?], None, true)?;
+        let raw = zeroize::Zeroizing::new(raw);
+        // Failure can be ambiguous: publication may have completed before fsync
+        // failed. Keep both credentials valid; startup reconciles the saved one.
+        persist(&raw)?;
+        self.finalize_admin(&raw)
+    }
+    pub fn finalize_admin(&self, token: &str) -> Result<()> {
+        let identity = self.authenticate(token)?;
+        identity.require_admin()?;
+        let mut db = self.db.lock().map_err(|_| Error::internal())?;
+        let tx = db.transaction().map_err(|_| Error::internal())?;
+        tx.execute(
+            "UPDATE tokens SET revoked_at=? WHERE admin=1 AND id<>? AND revoked_at IS NULL",
+            params![blob_core::now(), identity.id],
+        )
+        .map_err(|_| Error::internal())?;
+        tx.execute("UPDATE tokens SET name='admin' WHERE id=?", [&identity.id])
+            .map_err(|_| Error::internal())?;
+        tx.commit().map_err(|_| Error::internal())
     }
     pub fn authenticate(&self, token: &str) -> Result<Identity> {
         let denied = || Error::new("forbidden", "Invalid, expired or revoked token");
@@ -262,6 +292,45 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn admin_rotation_preserves_access_on_failure_and_revokes_old_sessions() {
+        let tokens = Tokens::open(std::path::Path::new(":memory:")).unwrap();
+        let (old, old_id) = tokens.create("admin", vec![], None, true).unwrap();
+        assert!(tokens.rotate_admin(|_| Err(Error::internal())).is_err());
+        assert!(tokens.authenticate(&old).is_ok());
+        let mut uncertain = String::new();
+        assert!(
+            tokens
+                .rotate_admin(|raw| {
+                    uncertain = raw.into();
+                    Err(Error::internal())
+                })
+                .is_err()
+        );
+        assert!(tokens.authenticate(&old).is_ok());
+        assert!(tokens.authenticate(&uncertain).is_ok());
+        tokens.finalize_admin(&old).unwrap();
+        assert!(tokens.authenticate(&uncertain).is_err());
+        let mut saved = String::new();
+        tokens
+            .rotate_admin(|raw| {
+                saved = raw.into();
+                Ok(())
+            })
+            .unwrap();
+        assert!(tokens.authenticate(&old).is_err());
+        assert!(!tokens.valid(&old_id.id).unwrap());
+        assert!(tokens.authenticate(&saved).unwrap().admin);
+        // Restart reconciliation is idempotent, including a partially published rotation.
+        let (replacement, _) = tokens.create("pending-admin", vec![], None, true).unwrap();
+        tokens.finalize_admin(&replacement).unwrap();
+        tokens.finalize_admin(&replacement).unwrap();
+        assert!(tokens.authenticate(&saved).is_err());
+        assert!(tokens.authenticate(&replacement).is_ok());
+        let (agent, _) = tokens.create("agent", vec![], None, false).unwrap();
+        assert!(tokens.finalize_admin(&agent).is_err());
+        assert!(tokens.authenticate(&replacement).is_ok());
     }
     #[test]
     fn revoked() {

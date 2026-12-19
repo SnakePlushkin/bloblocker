@@ -160,7 +160,7 @@ ct = XChaCha20-Poly1305(K_head, nonce, CBOR(HeadRecord), aad = prefix..obj_id)
 `HeadRecord`:
 ```
 current:   VersionEntry            // copy of the latest version's full meta + file key
-versions:  [VersionEntry]          // newest first, at most max_versions
+versions:  [VersionEntry]          // newest first; append-only writes stop at max_versions
 VersionEntry = { version, file, ...VersionMeta }
 ```
 

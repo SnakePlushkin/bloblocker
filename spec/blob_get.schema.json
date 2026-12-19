@@ -47,7 +47,7 @@
     },
     "save_to": {
       "type": "string",
-      "description": "Write the content to this local path instead of returning it. Must be inside an allowed root."
+      "description": "Write the content to this local path instead of returning it. Must be a new file inside an allowed root. Existing files, symlinks and hidden path components are rejected."
     },
     "include_deleted": {
       "type": "boolean",

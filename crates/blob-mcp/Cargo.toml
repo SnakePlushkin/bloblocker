@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+blob-fs.workspace = true
 blob-client.workspace = true
 blob-ipc.workspace = true
 rmcp.workspace = true

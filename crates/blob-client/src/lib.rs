@@ -3,6 +3,28 @@ use blob_ipc::{Error, Request, Result};
 use serde_json::{Value, json};
 use std::{path::PathBuf, process::Stdio};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+static CREDENTIAL_STORE: std::sync::LazyLock<keyring::Result<()>> =
+    std::sync::LazyLock::new(|| {
+        #[cfg(target_os = "linux")]
+        let store = dbus_secret_service_keyring_store::Store::new()?;
+        #[cfg(target_os = "macos")]
+        let store = apple_native_keyring_store::keychain::Store::new()?;
+        #[cfg(target_os = "windows")]
+        let store = windows_native_keyring_store::Store::new()?;
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            keyring::set_default_store(store);
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        Err(keyring::Error::NoDefaultStore)
+    });
+pub fn credential_entry(locker_id: &str) -> keyring::Result<keyring::Entry> {
+    if CREDENTIAL_STORE.is_err() {
+        return Err(keyring::Error::NoDefaultStore);
+    }
+    keyring::Entry::new("blob.locker", locker_id)
+}
 pub fn home() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("BLOB_HOME") {
         return std::path::absolute(p).map_err(|_| Error::invalid("Invalid BLOB_HOME"));
@@ -22,6 +44,20 @@ pub fn socket() -> Result<PathBuf> {
 pub fn token() -> Result<String> {
     if let Ok(t) = std::env::var("BLOB_TOKEN") {
         return Ok(t);
+    }
+    match std::fs::read_to_string(home()?.join("admin.keyring")) {
+        Ok(account) => {
+            return credential_entry(&account)
+                .and_then(|entry| entry.get_password())
+                .map_err(|_| Error::new("forbidden", "Admin keyring is locked or unavailable"));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => {
+            return Err(Error::new(
+                "forbidden",
+                "Cannot read admin credential location",
+            ));
+        }
     }
     std::fs::read_to_string(home()?.join("admin.token"))
         .map(|s| s.trim().into())
@@ -71,7 +107,14 @@ impl Client {
         let path = socket()?;
         let mut stream = open_stream(&path).await;
         if stream.is_err() && autostart {
-            let binary = std::env::var_os("BLOB_BINARY").unwrap_or_else(|| "blob".into());
+            let binary = std::env::var_os("BLOB_BINARY")
+                .or_else(|| {
+                    std::env::current_exe()
+                        .ok()
+                        .filter(|path| path.file_name().is_some_and(|name| name == "blob"))
+                        .map(|path| path.into_os_string())
+                })
+                .unwrap_or_else(|| "blob".into());
             let _ = std::process::Command::new(binary)
                 .args(["daemon", "run"])
                 .stdin(Stdio::null())
@@ -92,6 +135,18 @@ impl Client {
                 "Daemon unavailable; run blob daemon start",
             )
         })?;
+        #[cfg(unix)]
+        if stream
+            .peer_cred()
+            .map_err(|_| Error::new("forbidden", "Cannot verify daemon owner"))?
+            .uid()
+            != blob_fs::current_uid()
+        {
+            return Err(Error::new(
+                "forbidden",
+                "Daemon belongs to a different user",
+            ));
+        }
         let mut c = Self {
             stream: BufReader::new(stream),
             next: 1,

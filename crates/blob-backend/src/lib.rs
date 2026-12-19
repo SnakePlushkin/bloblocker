@@ -45,6 +45,7 @@ pub enum PutMode {
 pub struct ListEntry {
     pub key: String,
     pub size: u64,
+    /// Opaque validator when supplied; immutable payload listings may omit it.
     pub etag: ETag,
     pub modified: u64,
 }
@@ -175,23 +176,7 @@ impl Backend for Memory {
 pub struct Local {
     root: PathBuf,
 }
-pub fn private_dir(p: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(p)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-pub fn private_file(p: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
-}
+pub use blob_fs::{private_dir, private_file};
 impl Local {
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
         private_dir(root.as_ref())?;
@@ -342,15 +327,21 @@ impl Backend for Local {
                         if !rel.starts_with(prefix) {
                             continue;
                         }
-                        let b = std::fs::read(&path)?;
+                        let metadata = e.metadata()?;
+                        // Immutable payloads are enumerated for GC; no caller uses their ETags.
+                        let tag = if rel.split('/').nth(2) == Some("o") {
+                            String::new()
+                        } else {
+                            etag(&std::fs::read(&path)?)
+                        };
                         out.push(ListEntry {
                             key: path
                                 .strip_prefix(root)
                                 .map_err(|_| Error::Other)?
                                 .to_string_lossy()
                                 .replace('\\', "/"),
-                            size: b.len() as u64,
-                            etag: etag(&b),
+                            size: metadata.len(),
+                            etag: tag,
                             modified: e
                                 .metadata()?
                                 .modified()?
@@ -491,6 +482,29 @@ mod tests {
     async fn local() {
         let d = tempfile::tempdir().unwrap();
         conformance(Arc::new(Local::new(d.path()).unwrap())).await;
+    }
+    #[tokio::test]
+    async fn local_payload_listing_uses_metadata_but_heads_keep_etags() {
+        let temp = tempfile::tempdir().unwrap();
+        let backend = Local::new(temp.path()).unwrap();
+        let payload = "ns/example/o/object/version";
+        let head = "ns/example/h/object";
+        backend
+            .put(payload, Bytes::from_static(b"payload"), PutMode::IfAbsent)
+            .await
+            .unwrap();
+        let tag = backend
+            .put(head, Bytes::from_static(b"head"), PutMode::IfAbsent)
+            .await
+            .unwrap();
+        let entries = all(&backend, "ns/").await.unwrap();
+        let item = entries.iter().find(|entry| entry.key == payload).unwrap();
+        assert_eq!(item.size, 7);
+        assert!(item.etag.is_empty());
+        assert_eq!(
+            entries.iter().find(|entry| entry.key == head).unwrap().etag,
+            tag
+        );
     }
     #[tokio::test]
     #[ignore = "requires BLOB_TEST_S3_BUCKET and AWS credentials"]

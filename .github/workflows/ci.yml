@@ -29,6 +29,9 @@ jobs:
       - run: python3 demo/e2e.py
         env:
           BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+      - run: python3 demo/security_files.py
+        env:
+          BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
       - run: python3 demo/worktrees.py
         env:
           BLOB_BINARY: ${{ github.workspace }}/target/debug/blob

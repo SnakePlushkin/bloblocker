@@ -39,7 +39,9 @@ class MCP:
   self.p.stdin.close()
   try:self.p.wait(timeout=5)
   except subprocess.TimeoutExpired:self.p.terminate();self.p.wait(timeout=5)
-  return self.p.stderr.read().encode()
+  output=self.p.stderr.read().encode()
+  self.p.stdout.close();self.p.stderr.close()
+  return output
 
 def main():
  check_recovery_display(BINARY)
@@ -58,7 +60,9 @@ def main():
    started=time.monotonic();init=cli('init','--yes','--insecure-file-key',*backend_args);init_seconds=time.monotonic()-started
    print(f'Initialization: {init_seconds:.2f} seconds (acceptance limit: 10 seconds)',flush=True)
    assert len(init['recovery_phrase'].split())==24
-   assert cli('phrase','show',input='show my phrase\n')['phrase']==init['recovery_phrase']
+   cli('phrase','show',input='show my phrase\n',code=4)
+   from terminal import show_phrase
+   assert show_phrase(BINARY,env)==init['recovery_phrase']
    cli('init','--yes','--insecure-file-key',code=2)
    a=cli('token','create','--name','claude-code','--scope','projects/**:rw','--scope','checkpoints:rw')['token']
    b=cli('token','create','--name','codex','--scope','**:rwd')['token']

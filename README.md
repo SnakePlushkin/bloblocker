@@ -55,8 +55,7 @@ Local storage is the default. Remote storage is tested with AWS S3, Cloudflare R
 DigitalOcean Spaces, Vultr, MinIO and RustFS. Follow [storage setup](spec/STORAGE.md)
 to create or recover a remote locker; changing backend settings does not migrate data.
 
-Each client receives its own token with default scope `**:rw`. Restrict it with
-`--scope-preset safe` or `--scope 'projects/**:rw' --scope 'checkpoints:rw'`.
+Each client receives its own scoped token. See [default scopes and connection options](QUICKSTART.md#connect-more-apps), or choose access with `--scope`.
 Delete requires `d`. Revoke a client with `blob token revoke NAME`.
 
 ## Python

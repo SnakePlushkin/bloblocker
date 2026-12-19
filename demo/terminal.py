@@ -11,6 +11,37 @@ import termios
 import time
 
 
+def show_phrase(binary, env):
+    """Use a real terminal for the explicit recovery confirmation; never log words."""
+    master, slave = pty.openpty()
+    process = None
+    try:
+        process = subprocess.Popen([binary, 'phrase', 'show', '--json'], env=env,
+                                   stdin=slave, stdout=slave, stderr=subprocess.PIPE)
+        os.write(master, b'show my phrase\n')
+        chunks = []
+        deadline = time.monotonic() + 15
+        while process.poll() is None:
+            if time.monotonic() > deadline:
+                raise TimeoutError('Phrase confirmation timed out')
+            if select.select([master], [], [], .1)[0]:
+                chunks.append(os.read(master, 65536))
+        while select.select([master], [], [], 0)[0]:
+            chunks.append(os.read(master, 65536))
+        assert process.returncode == 0, 'Terminal phrase confirmation failed'
+        output = b''.join(chunks).decode()
+        # The terminal echoes the confirmation before the JSON response.
+        return json.loads(output[output.index('{'):])['phrase']
+    finally:
+        if process is not None:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            process.stderr.close()
+        os.close(master)
+        os.close(slave)
+
+
 def check_recovery_display(binary):
     with tempfile.TemporaryDirectory(prefix='blob-terminal-') as temp:
         for columns in [24, 40, 80, None]:
@@ -67,8 +98,8 @@ def check_recovery_display(binary):
                     [binary, 'phrase', 'show', '--json'], env=env,
                     input='show my phrase\n', capture_output=True, text=True, timeout=10,
                 )
-                assert saved.returncode == 0, 'Could not verify saved phrase'
-                assert ' '.join(words) == json.loads(saved.stdout)['phrase'], 'Phrase order changed'
+                assert saved.returncode == 4, 'Redirected phrase disclosure should be rejected'
+                assert ' '.join(words) == show_phrase(binary, env), 'Phrase order changed'
             finally:
                 if process is not None and process.poll() is None:
                     process.kill()

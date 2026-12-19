@@ -87,6 +87,21 @@ impl Server {
                 )
             })
     }
+    fn confined(&self, path: &std::path::Path) -> Result<(blob_fs::Root, PathBuf)> {
+        let root = self
+            .roots
+            .iter()
+            .filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+            .ok_or_else(|| Error::new("forbidden", "Path escapes allowed roots"))?;
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| Error::internal())?
+            .to_owned();
+        let dir = blob_fs::Root::open(root)
+            .map_err(|_| Error::new("forbidden", "Cannot open allowed root"))?;
+        Ok((dir, relative))
+    }
     fn path(&self, path: &str, write: bool) -> Result<PathBuf> {
         let p = PathBuf::from(path);
         let p = if p.is_absolute() {
@@ -101,6 +116,21 @@ impl Server {
                 "forbidden",
                 "Path must stay inside an allowed root",
             ));
+        }
+        if write {
+            let root = self
+                .roots
+                .iter()
+                .filter(|root| p.starts_with(root))
+                .max_by_key(|root| root.components().count())
+                .ok_or_else(|| Error::new("forbidden", "Path escapes allowed roots"))?;
+            blob_fs::validate_output(p.strip_prefix(root).map_err(|_| Error::internal())?)
+                .map_err(|_| {
+                    Error::new(
+                        "forbidden",
+                        "Hidden and special output paths are not allowed",
+                    )
+                })?;
         }
         let resolved = if write && !p.exists() {
             let parent = p
@@ -128,7 +158,9 @@ impl Server {
         if write && std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(Error::new("forbidden", "Output must not be a symlink"));
         }
-        Ok(resolved)
+        // Preserve the original path for writes so descriptor traversal also
+        // rejects symlink aliases whose target happens to be inside the root.
+        Ok(if write { p } else { resolved })
     }
     async fn checkpoint_context(&self, p: &mut Value) -> Result<()> {
         let auto = p
@@ -194,14 +226,18 @@ impl Server {
             }
             if let Some(source) = source {
                 let path = self.path(&source, false)?;
-                if std::fs::metadata(&path)
-                    .map_err(|_| Error::invalid("Cannot read source"))?
-                    .len()
-                    > 100 * 1024 * 1024
-                {
+                use std::io::Read;
+                let (root, relative) = self.confined(&path)?;
+                let file = root
+                    .read(&relative)
+                    .map_err(|_| Error::new("forbidden", "Cannot safely read source"))?;
+                let mut b = Vec::new();
+                file.take(100 * 1024 * 1024 + 1)
+                    .read_to_end(&mut b)
+                    .map_err(|_| Error::invalid("Cannot read source"))?;
+                if b.len() > 100 * 1024 * 1024 {
                     return Err(Error::new("too_large", "Source exceeds object size limit"));
                 }
-                let b = std::fs::read(path).map_err(|_| Error::invalid("Cannot read source"))?;
                 p.as_object_mut()
                     .ok_or_else(Error::internal)?
                     .remove("source");
@@ -234,18 +270,13 @@ impl Server {
             let bytes = B64
                 .decode(result["content"].as_str().ok_or_else(Error::internal)?)
                 .map_err(|_| Error::integrity())?;
-            let mut opts = std::fs::OpenOptions::new();
-            opts.create(true).truncate(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
-            use std::io::Write;
-            let mut file = opts
-                .open(&path)
-                .map_err(|_| Error::invalid("Cannot write output file"))?;
-            file.write_all(&bytes).map_err(|_| Error::internal())?;
+            let (root, relative) = self.confined(&path)?;
+            root.write_new(&relative, &bytes, false).map_err(|_| {
+                Error::new(
+                    "forbidden",
+                    "Output must be a new, non-hidden file inside an allowed root",
+                )
+            })?;
             result
                 .as_object_mut()
                 .ok_or_else(Error::internal)?

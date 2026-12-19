@@ -60,6 +60,31 @@ pub async fn run(master: Option<blob_crypto::Secret>) -> Result<()> {
         config: cfg,
         stop: Notify::new(),
     });
+    // Finish a credential rotation interrupted after publishing its replacement.
+    // Use the local credential, never an inherited agent BLOB_TOKEN.
+    let admin = if home.join("admin.keyring").exists() {
+        let account =
+            std::fs::read_to_string(home.join("admin.keyring")).map_err(|_| Error::internal())?;
+        blob_client::credential_entry(&account)
+            .and_then(|entry| entry.get_password())
+            .map_err(|_| Error::new("forbidden", "Admin keyring unavailable"))?
+    } else {
+        std::fs::read_to_string(home.join("admin.token"))
+            .map_err(|_| Error::new("forbidden", "Admin credential unavailable"))?
+    };
+    let admin = zeroize::Zeroizing::new(admin);
+    // Make a possibly interrupted file publication durable before revoking old tokens.
+    config::sync_home()?;
+    state.tokens.finalize_admin(admin.trim())?;
+    if state.config.secret_mode == "keyring"
+        && !home.join("admin.keyring").exists()
+        && config::save_admin(&state.config, admin.trim()).is_err()
+    {
+        eprintln!("Admin keyring migration deferred; the existing credential remains usable.");
+    }
+    if home.join("admin.keyring").exists() {
+        config::cleanup_legacy_admin();
+    }
     let socket = blob_client::socket()?;
     blob_backend::private_dir(socket.parent().ok_or_else(Error::internal)?)
         .map_err(|_| Error::internal())?;
@@ -67,7 +92,7 @@ pub async fn run(master: Option<blob_crypto::Secret>) -> Result<()> {
         std::fs::remove_file(&socket).map_err(|_| Error::internal())?;
     }
     let listener = UnixListener::bind(&socket).map_err(|_| Error::internal())?;
-    blob_backend::private_file(&socket).map_err(|_| Error::internal())?;
+    blob_fs::private_socket(&socket).map_err(|_| Error::internal())?;
     config::private_write(
         &home.join("run/daemon.pid"),
         std::process::id().to_string().as_bytes(),
@@ -187,8 +212,8 @@ fn audit(who: &auth::Identity, method: &str, result: &Result<Value>) -> Result<(
     let op = match method {
         "obj.put" | "obj.get" | "obj.list" | "obj.stat" | "obj.versions" | "obj.restore"
         | "obj.delete" | "ckpt.save" | "ckpt.resume" | "ns.list" | "ns.config" | "token.create"
-        | "token.list" | "token.revoke" | "admin.status" | "admin.gc" | "admin.doctor"
-        | "admin.import" | "admin.export" | "admin.stop" => method,
+        | "token.list" | "token.revoke" | "token.rotate_admin" | "admin.status" | "admin.gc"
+        | "admin.doctor" | "admin.import" | "admin.export" | "admin.stop" => method,
         _ => "unknown",
     };
     let line = json!({"ts":blob_core::now(),"token_id":who.id,"op":op,"version":result.as_ref().ok().and_then(|v|v.get("version")),"result":result.as_ref().map_or_else(|e|e.code.as_str(),|_|"ok")});
@@ -205,8 +230,10 @@ fn audit(who: &auth::Identity, method: &str, result: &Result<Value>) -> Result<(
 }
 pub async fn start() -> Result<()> {
     let token = blob_client::token()?;
-    if blob_client::Client::connect(&token, false).await.is_ok() {
-        return Ok(());
+    match blob_client::Client::connect(&token, false).await {
+        Ok(_) => return Ok(()),
+        Err(error) if error.code != "daemon_unavailable" => return Err(error),
+        Err(_) => {}
     }
     let cfg = config::Config::load()?;
     let master = config::load_master(&cfg)?;
@@ -225,8 +252,10 @@ pub async fn start() -> Result<()> {
         .write_all(master.as_ref())
         .map_err(|_| Error::internal())?;
     for _ in 0..30 {
-        if blob_client::Client::connect(&token, false).await.is_ok() {
-            return Ok(());
+        match blob_client::Client::connect(&token, false).await {
+            Ok(_) => return Ok(()),
+            Err(error) if error.code != "daemon_unavailable" => return Err(error),
+            Err(_) => {}
         }
         if child.try_wait().map_err(|_| Error::internal())?.is_some() {
             break;

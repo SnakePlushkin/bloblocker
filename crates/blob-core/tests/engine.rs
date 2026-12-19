@@ -245,3 +245,207 @@ async fn one_engine_many_clients() {
         .unwrap();
     assert_eq!(h.current.version, 80);
 }
+
+#[tokio::test]
+async fn append_only_preserves_history_at_capacity_and_through_gc() {
+    let backend: Arc<dyn Backend> = Arc::new(Memory::default());
+    let engine = Engine::init(backend.clone(), &[23; 32], std::path::Path::new(":memory:"))
+        .await
+        .unwrap();
+    let ns = "projects/archive";
+    engine
+        .configure(
+            ns,
+            blob_format::NamespaceConfig {
+                append_only: true,
+                max_versions: 2,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    engine
+        .put(ns, "note", b"original", PutOptions::default(), "writer")
+        .await
+        .unwrap();
+    engine
+        .put(ns, "note", b"second", PutOptions::default(), "writer")
+        .await
+        .unwrap();
+    let result = engine
+        .put(ns, "note", b"", PutOptions::default(), "writer")
+        .await;
+    assert_eq!(
+        result
+            .err()
+            .expect("append-only history must not be truncated")
+            .code,
+        "retention_limit"
+    );
+    let mut original = ObjectRef::named(ns, "note");
+    original.version = Some(1);
+    engine.gc().await.unwrap();
+    assert_eq!(
+        engine.get(&original, false, None).await.unwrap().content,
+        b"original"
+    );
+    assert_eq!(
+        engine
+            .stat(&ObjectRef::named(ns, "note"), false)
+            .await
+            .unwrap()
+            .1
+            .versions
+            .len(),
+        2
+    );
+    assert!(
+        engine
+            .put(
+                ns,
+                "expired",
+                b"keep",
+                PutOptions {
+                    ttl: Some("2000-01-01T00:00:00Z".into()),
+                    ..Default::default()
+                },
+                "writer"
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        engine
+            .configure(
+                ns,
+                blob_format::NamespaceConfig {
+                    append_only: true,
+                    default_ttl: Some("1d".into()),
+                    ..Default::default()
+                }
+            )
+            .await
+            .is_err()
+    );
+    engine
+        .put(
+            "projects/previous",
+            "note",
+            b"preserved",
+            PutOptions {
+                ttl: Some("2000-01-01T00:00:00Z".into()),
+                ..Default::default()
+            },
+            "writer",
+        )
+        .await
+        .unwrap();
+    engine
+        .configure(
+            "projects/previous",
+            blob_format::NamespaceConfig {
+                append_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    engine.gc().await.unwrap();
+    assert_eq!(
+        engine
+            .get(&ObjectRef::named("projects/previous", "note"), false, None)
+            .await
+            .unwrap()
+            .content,
+        b"preserved"
+    );
+    // Bounded retention remains available for ordinary namespaces.
+    engine
+        .configure(
+            "projects/rolling",
+            blob_format::NamespaceConfig {
+                max_versions: 2,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    for data in [b"one".as_slice(), b"two", b"three"] {
+        engine
+            .put(
+                "projects/rolling",
+                "note",
+                data,
+                PutOptions::default(),
+                "writer",
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        engine
+            .stat(&ObjectRef::named("projects/rolling", "note"), false)
+            .await
+            .unwrap()
+            .1
+            .versions
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn append_only_gc_removes_only_abandoned_uploads() {
+    let temp = tempfile::tempdir().unwrap();
+    let backend = Arc::new(blob_backend::Local::new(temp.path()).unwrap());
+    let engine = Engine::init(backend.clone(), &[9; 32], std::path::Path::new(":memory:"))
+        .await
+        .unwrap();
+    let ns = "projects/retained";
+    engine
+        .configure(
+            ns,
+            blob_format::NamespaceConfig {
+                append_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let saved = engine
+        .put(ns, "note", b"keep", PutOptions::default(), "test")
+        .await
+        .unwrap();
+    let payload = saved.entry.file;
+    let (prefix, _) = payload.rsplit_once('/').unwrap();
+    let abandoned = format!("{prefix}/abandoned");
+    let ns_prefix = payload.split("/o/").next().unwrap();
+    let first = format!("{ns_prefix}/o/aaaaaaaaaaaaaaaa/abandoned");
+    for key in [&abandoned, &first] {
+        backend
+            .put(
+                key,
+                b"abandoned fixture".as_slice().into(),
+                PutMode::IfAbsent,
+            )
+            .await
+            .unwrap();
+    }
+    for key in [&payload, &abandoned, &first] {
+        std::fs::File::open(temp.path().join(key))
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH))
+            .unwrap();
+    }
+    assert_eq!(engine.gc().await.unwrap()["pruned"], 2);
+    assert!(backend.get(&abandoned).await.unwrap().is_none());
+    assert!(backend.get(&first).await.unwrap().is_none());
+    assert_eq!(
+        engine
+            .get(&ObjectRef::named(ns, "note"), false, None)
+            .await
+            .unwrap()
+            .content,
+        b"keep"
+    );
+}

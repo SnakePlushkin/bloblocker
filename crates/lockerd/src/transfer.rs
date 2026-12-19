@@ -4,7 +4,7 @@ use blob_ipc::{Error, Result};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 fn files(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     let m = std::fs::symlink_metadata(path)
@@ -93,7 +93,7 @@ fn frontmatter(bytes: &[u8]) -> Result<PutOptions> {
 /// Export never follows existing symlinks, absolute names, or parent traversal.
 fn safe_destination(root: &Path, relative: &str) -> Result<PathBuf> {
     let p = Path::new(relative);
-    if p.components().any(|c| !matches!(c, Component::Normal(_))) {
+    if blob_fs::validate_output(p).is_err() {
         return Err(Error::invalid("Object name cannot be safely exported"));
     }
     let mut out = root.to_owned();
@@ -208,6 +208,8 @@ impl State {
         std::fs::create_dir_all(&root)
             .map_err(|_| Error::invalid("Cannot create export directory"))?;
         let root = std::fs::canonicalize(root).map_err(|_| Error::internal())?;
+        let output = blob_fs::Root::open(&root)
+            .map_err(|_| Error::invalid("Cannot open export directory"))?;
         let pattern = p["namespace"].as_str().unwrap_or("**");
         let scope = crate::auth::Scope::parse(&format!("{pattern}:r"))?;
         let mut plan = vec![];
@@ -234,11 +236,20 @@ impl State {
         let count = plan.len();
         for (uri, out, side) in plan {
             let object = self.engine.get(&ObjectRef::uri(&uri)?, false, None).await?;
-            crate::config::private_write(&out, &object.content)?;
-            crate::config::private_write(
-                &side,
-                &serde_json::to_vec_pretty(&object.entry).map_err(|_| Error::internal())?,
-            )?;
+            output
+                .write_new(
+                    out.strip_prefix(&root).map_err(|_| Error::internal())?,
+                    &object.content,
+                    true,
+                )
+                .map_err(|_| Error::invalid("Export requires new files and safe paths"))?;
+            output
+                .write_new(
+                    side.strip_prefix(&root).map_err(|_| Error::internal())?,
+                    &serde_json::to_vec_pretty(&object.entry).map_err(|_| Error::internal())?,
+                    true,
+                )
+                .map_err(|_| Error::invalid("Export requires new files and safe paths"))?;
         }
         Ok(json!({"exported":count,"path":root,"plaintext":true}))
     }

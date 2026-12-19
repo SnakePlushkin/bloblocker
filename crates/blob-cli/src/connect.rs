@@ -55,21 +55,19 @@ pub async fn connect(
             })
         })
         .transpose()?;
-    if let Some(preset) = preset {
-        if preset != "safe" {
-            return Err(Error::invalid("Unknown scope preset"));
-        }
-        if !scopes.is_empty() {
-            return Err(Error::invalid("Use --scope or --scope-preset"));
-        }
+    if preset.is_some_and(|value| value != "safe") {
+        return Err(Error::invalid("Unknown scope preset"));
+    }
+    if preset.is_some() && !scopes.is_empty() {
+        return Err(Error::invalid("Use --scope or --scope-preset"));
+    }
+    if scopes.is_empty() {
         scopes = vec![
             "projects/**:rw".into(),
             "checkpoints:rw".into(),
+            "getting-started:rw".into(),
             "memory/**:r".into(),
         ];
-    }
-    if scopes.is_empty() {
-        scopes.push("**:rw".into());
     }
     for s in &scopes {
         lockerd::auth::Scope::parse(s)?;
@@ -124,62 +122,14 @@ pub async fn connect(
         .ok_or_else(Error::internal)?
         .home_dir()
         .to_owned();
-    if client == "claude-code" && config_file.is_none() {
-        let config = std::env::var_os("CLAUDE_CONFIG_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| user_home.clone())
-            .join(".claude.json");
-        let existing = std::fs::read(&config)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .unwrap_or_default();
-        let current = &existing["mcpServers"]["blob"];
-        if current["command"] == server["command"]
-            && current["args"] == server["args"]
-            && current["env"] == server["env"]
-        {
-            return Ok(json!({"client":client,"configured":true,"changed":false,"path":config}));
-        }
-        let bak = backup(&config)?;
-        if current.is_object() {
-            let removed = std::process::Command::new("claude")
-                .args(["mcp", "remove", "--scope", "user", "blob"])
-                .output()
-                .map_err(|_| Error::invalid("Could not update Claude MCP registration"))?;
-            if !removed.status.success() {
-                return Err(Error::invalid(
-                    "Claude CLI refused to update its existing blob entry",
-                ));
-            }
-        }
-        let mut cmd = std::process::Command::new("claude");
-        cmd.args(["mcp", "add", "--scope", "user", "blob", "-e"])
-            .arg(format!("BLOB_TOKEN={token}"));
-        if let Some(p) = &home {
-            cmd.arg("-e").arg(format!("BLOB_HOME={p}"));
-        }
-        cmd.arg("--").arg(&executable).arg("mcp");
-        match cmd.output() {
-            Ok(out) if out.status.success() => {
-                return Ok(json!({"client":client,"configured":true,"backup":bak}));
-            }
-            Ok(_) => {
-                return Ok(
-                    json!({"client":client,"configured":false,"reason":"Claude CLI declined registration (an existing blob entry may need removal)","backup":bak,"mcpServers":{"blob":server}}),
-                );
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(
-                    json!({"client":client,"configured":false,"reason":"Claude CLI is not on PATH","command":format!("claude mcp add --scope user blob -e BLOB_TOKEN={token} -- '{}' mcp",executable.display()),"mcpServers":{"blob":server}}),
-                );
-            }
-            Err(_) => return Err(Error::invalid("Could not run Claude CLI")),
-        }
-    }
     let path = if let Some(path) = config_file {
         path.to_owned()
     } else {
         match client {
+            "claude-code" => std::env::var_os("CLAUDE_CONFIG_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| user_home.clone())
+                .join(".claude.json"),
             "codex" => std::env::var_os("CODEX_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| user_home.join(".codex"))

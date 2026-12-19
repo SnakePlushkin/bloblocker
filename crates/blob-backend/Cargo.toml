@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+blob-fs.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 tokio.workspace = true

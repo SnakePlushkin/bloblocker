@@ -502,6 +502,11 @@ impl Engine {
         {
             return Err(Error::invalid("Invalid namespace limits"));
         }
+        if config.append_only && config.default_ttl.is_some() {
+            return Err(Error::invalid(
+                "Append-only namespaces cannot expire content",
+            ));
+        }
         expires(config.default_ttl.as_deref())?;
         self.namespace(path, true).await?;
         for attempt in 0..16 {
@@ -677,7 +682,13 @@ impl Engine {
         let obj = c::id::<10>(&keys.names, b"obj\0", name);
         let base = format!("ns/{}", c::b32(&keys.ns));
         let hk = format!("{base}/h/{}", c::b32(&obj));
-        let expiry = if deleted {
+        if keys.config.append_only && (deleted || options.ttl.is_some()) {
+            return Err(Error::new(
+                "forbidden",
+                "Append-only content cannot be deleted or expire",
+            ));
+        }
+        let expiry = if keys.config.append_only || deleted {
             None
         } else {
             expires(
@@ -692,6 +703,16 @@ impl Engine {
             let current = previous.as_ref().map_or(0, |(h, _)| h.current.version);
             if options.if_version.is_some_and(|v| v != current) {
                 return Err(Error::conflict(current));
+            }
+            if keys.config.append_only
+                && previous
+                    .as_ref()
+                    .is_some_and(|(head, _)| head.versions.len() >= keys.config.max_versions)
+            {
+                return Err(Error::new(
+                    "retention_limit",
+                    "Append-only history limit reached; increase max_versions or use a new object",
+                ));
             }
             let ver = current
                 .checked_add(1)
@@ -748,7 +769,9 @@ impl Engine {
                 .as_ref()
                 .map_or_else(Vec::new, |(h, _)| h.versions.clone());
             versions.insert(0, entry.clone());
-            versions.truncate(keys.config.max_versions);
+            if !keys.config.append_only {
+                versions.truncate(keys.config.max_versions);
+            }
             let head = Head {
                 current: entry.clone(),
                 versions,
@@ -865,7 +888,9 @@ impl Engine {
             .head(keys, &obj)
             .await?
             .ok_or_else(|| Error::new("not_found", "Object not found"))?;
-        if !include_deleted && (h.current.meta.deleted || expired(&h.current.meta)) {
+        if !include_deleted
+            && (h.current.meta.deleted || !keys.config.append_only && expired(&h.current.meta))
+        {
             return Err(Error::new("not_found", "Object is deleted or expired"));
         }
         if r.version
@@ -896,7 +921,9 @@ impl Engine {
             .head(&keys, &obj)
             .await?
             .ok_or_else(|| Error::new("not_found", "Object not found"))?;
-        if !include_deleted && (h.current.meta.deleted || expired(&h.current.meta)) {
+        if !include_deleted
+            && (h.current.meta.deleted || !keys.config.append_only && expired(&h.current.meta))
+        {
             return Err(Error::new("not_found", "Object is deleted or expired"));
         }
         let entry = if let Some(v) = r.version {
@@ -1051,7 +1078,9 @@ impl Engine {
                         self.read_head(keys, &obj).await?
                     };
                     if let Some((h, _)) = current
-                        && (include_deleted || !h.current.meta.deleted && !expired(&h.current.meta))
+                        && (include_deleted
+                            || !h.current.meta.deleted
+                                && (keys.config.append_only || !expired(&h.current.meta)))
                     {
                         Ok(Some((format!("blob://{ns}/blb_{}", c::b32(&obj)), h)))
                     } else {
@@ -1145,6 +1174,12 @@ impl Engine {
         let mut pruned = 0;
         for ns in self.namespaces().await?.keys() {
             for (uri, h) in self.list(ns, true).await? {
+                // Refresh policy per object; namespace configuration may have changed
+                // since the initial listing. Orphan cleanup below still applies.
+                let keys = self.namespace(ns, false).await?;
+                if keys.config.append_only {
+                    continue;
+                }
                 if !h.current.meta.deleted && expired(&h.current.meta) {
                     let result = self
                         .write(
@@ -1161,12 +1196,19 @@ impl Engine {
                         .await;
                     if result.is_ok() {
                         tombstones += 1;
-                    } else if result.as_ref().err().is_some_and(|e| e.code != "conflict") {
+                    } else if result
+                        .as_ref()
+                        .err()
+                        .is_some_and(|e| e.code != "conflict" && e.code != "forbidden")
+                    {
                         return Err(result.err().unwrap_or_else(Error::internal));
                     }
                 }
                 let r = ObjectRef::uri(&uri)?;
                 let keys = self.namespace(ns, false).await?;
+                if keys.config.append_only {
+                    continue;
+                }
                 let obj = Self::object_id(&keys, &r)?;
                 let prefix = format!("ns/{}/o/{}/", c::b32(&keys.ns), c::b32(&obj));
                 let files = blob_backend::all(self.backend.as_ref(), &prefix)

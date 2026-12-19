@@ -7,28 +7,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-static CREDENTIAL_STORE: std::sync::LazyLock<keyring::Result<()>> =
-    std::sync::LazyLock::new(|| {
-        #[cfg(target_os = "linux")]
-        let store = dbus_secret_service_keyring_store::Store::new()?;
-        #[cfg(target_os = "macos")]
-        let store = apple_native_keyring_store::keychain::Store::new()?;
-        #[cfg(target_os = "windows")]
-        let store = windows_native_keyring_store::Store::new()?;
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-        {
-            keyring::set_default_store(store);
-            Ok(())
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-        Err(keyring::Error::NoDefaultStore)
-    });
-fn credential_entry(locker_id: &str) -> keyring::Result<keyring::Entry> {
-    if CREDENTIAL_STORE.is_err() {
-        return Err(keyring::Error::NoDefaultStore);
-    }
-    keyring::Entry::new("blob.locker", locker_id)
-}
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Config {
     pub locker_id: String,
@@ -110,6 +88,9 @@ pub fn private_write(path: &Path, bytes: &[u8]) -> Result<()> {
     f.write_all(bytes).map_err(|_| Error::internal())?;
     f.as_file().sync_all().map_err(|_| Error::internal())?;
     f.persist(path).map_err(|_| Error::internal())?;
+    std::fs::File::open(parent)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|_| Error::internal())?;
     Ok(())
 }
 pub fn env_master() -> Result<Option<Secret>> {
@@ -164,7 +145,7 @@ pub fn save_master(cfg: &mut Config, master: &[u8; 32], insecure: bool) -> Resul
         cfg.secret_mode = "insecure".into();
         return Ok(());
     }
-    if let Ok(entry) = credential_entry(&cfg.locker_id) {
+    if let Ok(entry) = blob_client::credential_entry(&cfg.locker_id) {
         let encoded = zeroize::Zeroizing::new(B64.encode(master));
         if entry.set_password(&encoded).is_ok() {
             cfg.secret_mode = "keyring".into();
@@ -190,7 +171,7 @@ pub fn load_master(cfg: &Config) -> Result<Secret> {
         return Ok(s);
     }
     if cfg.secret_mode == "keyring" {
-        let entry = credential_entry(&cfg.locker_id)
+        let entry = blob_client::credential_entry(&cfg.locker_id)
             .map_err(|_| Error::new("forbidden", "Keyring unavailable"))?;
         let p = zeroize::Zeroizing::new(
             entry
@@ -226,4 +207,58 @@ pub fn load_master(cfg: &Config) -> Result<Secret> {
     Ok(Secret::new(
         pt.as_slice().try_into().map_err(|_| Error::integrity())?,
     ))
+}
+
+pub fn sync_home() -> Result<()> {
+    std::fs::File::open(blob_client::home()?)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|_| Error::internal())
+}
+
+/// Keep keyring-backed lockers' admin credentials out of ordinary files.
+/// Existing file-backed lockers retain their storage mode.
+pub fn save_admin(cfg: &Config, token: &str) -> Result<()> {
+    let home = blob_client::home()?;
+    if cfg.secret_mode != "keyring" {
+        return private_write(&home.join("admin.token"), token.as_bytes());
+    }
+    let pointer = home.join("admin.keyring");
+    let account = match std::fs::read_to_string(&pointer) {
+        Ok(value) => value,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => format!(
+            "admin:{}",
+            hex::encode(c::random::<16>(&mut OsEntropy).map_err(|_| Error::internal())?)
+        ),
+        Err(_) => {
+            return Err(Error::new(
+                "forbidden",
+                "Cannot read admin credential location",
+            ));
+        }
+    };
+    blob_client::credential_entry(&account)
+        .and_then(|entry| entry.set_password(token))
+        .map_err(|_| Error::new("forbidden", "Cannot save admin credential in keyring"))?;
+    // A publication error may occur after rename (for example directory sync).
+    // Rotation must retain both credentials until the saved one is reconciled.
+    if !pointer.exists() {
+        private_write(&pointer, account.as_bytes())?;
+    }
+    cleanup_legacy_admin();
+    Ok(())
+}
+
+pub fn cleanup_legacy_admin() {
+    let cleanup = || -> Result<()> {
+        match std::fs::remove_file(blob_client::home()?.join("admin.token")) {
+            Ok(()) => sync_home(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Error::internal()),
+        }
+    };
+    if cleanup().is_err() {
+        eprintln!(
+            "Legacy admin.token cleanup is incomplete; retry daemon startup after fixing file permissions."
+        );
+    }
 }

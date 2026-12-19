@@ -16,6 +16,7 @@ unsafe_code = "forbid"
 all = "warn"
 
 [workspace.dependencies]
+blob-fs = { path = "crates/blob-fs" }
 blob-crypto = { path = "crates/blob-crypto" }
 blob-format = { path = "crates/blob-format" }
 blob-backend = { path = "crates/blob-backend" }
