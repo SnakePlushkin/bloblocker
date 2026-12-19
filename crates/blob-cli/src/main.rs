@@ -643,8 +643,9 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
                     options.mode(0o600);
                 }
                 let mut file = options
-                    .open(path)
+                    .open(&path)
                     .map_err(|_| Error::invalid("Cannot create checkpoint; choose a new file"))?;
+                blob_backend::private_file(&path).map_err(|_| Error::internal())?;
                 file.write_all(&bytes)
                     .and_then(|_| file.sync_all())
                     .map_err(|_| Error::internal())?;
