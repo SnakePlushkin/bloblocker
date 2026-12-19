@@ -5,7 +5,9 @@ macOS CLI archives for x86_64 and ARM64, plus Linux, macOS universal2, and Windo
 Python wheels. Windows wheels contain the SDK client; there is no Windows daemon.
 
 It runs the existing CI suite, installs and exercises each CLI archive on its
-native runner, and imports each wheel. Signing waits for every job to pass.
+native runner, and imports each wheel. The exact universal2 wheel also runs SDK
+integration tests with the packaged CLI on ARM macOS. Signing waits for every
+job to pass.
 `scripts/release-manifest.py` rejects incomplete artifact sets and mismatched
 archive checksums, then records the source commit, workflow, and run URL in
 `release.json` and hashes all release payloads in `SHA256SUMS`.

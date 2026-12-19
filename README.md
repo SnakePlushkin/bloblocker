@@ -63,8 +63,8 @@ not automatically record conversations.
 ## Storage and tokens
 
 Local storage is the default. S3-compatible storage is tested with AWS S3,
-Cloudflare R2, MinIO and RustFS. See [storage setup](spec/STORAGE.md) to create or
-recover a remote locker. `BLOB_HOME` selects a home directory; changing a backend
+Cloudflare R2, DigitalOcean Spaces, Vultr, MinIO and RustFS. See
+[storage setup](spec/STORAGE.md) to create or recover a remote locker. `BLOB_HOME` selects a home directory; changing a backend
 setting does not migrate an existing locker.
 
 Each client receives its own token. The default scope is `**:rw`; restrict it
