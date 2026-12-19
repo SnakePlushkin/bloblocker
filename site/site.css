@@ -133,16 +133,19 @@ h3 { font-weight: 800; }
 .locker p { font-size: 17px; line-height: 1.55; margin: 0 0 24px; min-height: 106px; }
 .locker a { font-size: 15px; font-weight: 600; }
 .locker::after { content: ""; position: absolute; right: 15px; top: 119px; width: 7px; height: 29px; border: 1.5px solid var(--ink); border-radius: 3px; background: #fffaed; }
-.storage-support { margin-top: 56px; padding: 26px 30px; border: 2px solid var(--line); border-radius: 12px; background: #15111d; color: #f5efff; }
-.storage-label { margin: 0 0 24px; color: #8fedb9; font: 600 12px/1.6 var(--mono); letter-spacing: .07em; }
-.provider-logos { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px 30px; }
-.provider-logos > span { font-size: 20px; font-weight: 600; white-space: nowrap; }
-.provider-logos a { display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; }
-.provider-logos img { height: 28px; width: auto; max-width: 170px; }
-.provider-logos small { color: #c5b9d4; font-size: 12px; }
-.provider-logos a:hover small { color: #fff; text-decoration: underline; }
-.storage-note { margin: 24px 0 0; color: #c5b9d4; font-size: 14px; }
-.storage-note a { color: #f5efff; }
+.storage-support { margin-top: 56px; padding: 28px; border: 2px solid var(--line); border-radius: 12px; background: #15111d; color: #f5efff; }
+.storage-label { margin: 0 0 22px; color: #8fedb9; font: 600 12px/1.6 var(--mono); letter-spacing: .07em; }
+.provider-logos { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; list-style: none; padding: 0; margin: 0; }
+.provider-logos li { min-width: 0; }
+.provider-logos a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 124px; height: 100%; padding: 18px 12px; border: 1px solid #3c334b; border-radius: 8px; background: #201a29; text-align: center; text-decoration: none; transition: border-color .15s, background .15s; }
+.provider-logos a:hover, .provider-logos a:focus-visible { border-color: #8fedb9; background: #292133; }
+.provider-logos a:focus-visible { outline-color: #8fedb9; }
+.provider-mark { display: flex; align-items: center; justify-content: center; width: 100%; height: 46px; }
+.provider-mark img { max-width: 100%; height: auto; max-height: 46px; object-fit: contain; }
+.provider-minio, .provider-rustfs { filter: brightness(0) invert(1); }
+.provider-service { color: #d4c8e2; font-size: 13px; line-height: 1.5; }
+.storage-note { margin: 22px 0 0; color: #c5b9d4; font-size: 14px; }
+.storage-note a { color: #f5efff; white-space: nowrap; }
 .start-grid { display: grid; grid-template-columns: .8fr 1.2fr; gap: 80px; }
 .setup-notes h3 { font-size: 23px; margin: 0 0 16px; letter-spacing: -.02em; }
 .setup-notes p { font-size: 17px; color: var(--muted); margin: 0 0 18px; }
@@ -188,6 +191,7 @@ section.closer { padding-block: 90px 80px; }
 .not-found p:not(.eyebrow) { color: var(--muted); margin: 0 0 28px; }
 @media (min-width: 1450px) { .hero { padding-block: 96px 88px; } }
 @media (max-width: 1050px) {
+  .provider-logos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hero { gap: 30px; grid-template-columns: 1.35fr 1fr; min-height: 590px; padding-block: 64px; }
   h1 { font-size: 5.5vw; }
   .hero .eyebrow { font-size: 11px; letter-spacing: 0; }
@@ -204,6 +208,7 @@ section.closer { padding-block: 90px 80px; }
   .locker h3 { font-size: 27px; }
 }
 @media (max-width: 780px) {
+  .storage-support { padding: 24px 20px; }
   html { scroll-padding-top: 135px; }
   .wrap { width: calc(100% - 40px); }
   .bar-inner { width: calc(100% - 32px); gap: 12px; min-height: 74px; flex-wrap: wrap; padding-block: 12px 8px; }
@@ -247,6 +252,11 @@ section.closer { padding-block: 90px 80px; }
   .closer .btn { margin-top: 28px; }
   .foot { flex-wrap: wrap; gap: 20px; justify-content: space-between; font-size: 13px; }
   .foot nav { margin: 0; width: 100%; gap: 24px; }
+}
+@media (max-width: 520px) {
+  .storage-support { padding: 22px 16px; }
+  .provider-logos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .provider-logos a { min-height: 118px; padding-inline: 10px; }
 }
 @media (max-width: 370px) {
   .wrap { width: calc(100% - 32px); }

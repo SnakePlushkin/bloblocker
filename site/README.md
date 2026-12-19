@@ -39,6 +39,11 @@ certificate. See [GitHub's domain setup](https://docs.github.com/en/pages/config
 Keep claims aligned with the [quickstart](../QUICKSTART.md), [storage support](../spec/STORAGE.md)
 and [verification record](../spec/VERIFICATION.md). The handoff walkthrough is illustrative.
 
-Provider marks come from [DigitalOcean](https://www.digitalocean.com/press/brand)
-and [Vultr](https://docs.vultr.com/). They remain their owners' trademarks and are
-not covered by this repository's Apache-2.0 license.
+Provider marks come from [AWS](https://aws.amazon.com/s3/),
+[Cloudflare](https://www.cloudflare.com/press/press-kit/),
+[DigitalOcean](https://www.digitalocean.com/press/brand),
+[Vultr](https://docs.vultr.com/),
+[MinIO](https://github.com/minio/minio/blob/master/.github/logo.svg), and
+[RustFS](https://rustfs.com/). SVG geometry is preserved and sized for the site;
+Cloudflare’s mark and wordmark are stacked; MinIO and RustFS render in white for contrast. Marks remain their owners’ trademarks
+and are excluded from this repository’s Apache-2.0 license.
