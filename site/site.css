@@ -154,7 +154,7 @@ h3 { font-weight: 800; }
 .setup-stamp strong { color: var(--text); font-weight: 600; }
 .setup-stamp .mini-lock { width: 21px; height: 20px; margin-inline: 4px; color: var(--accent-text); }
 .setup-stamp .mini-lock::before { width: 13px; height: 11px; top: -12px; left: 2px; border-radius: 8px 8px 0 0; }
-.commands { display: grid; gap: 18px; min-width: 0; }
+.commands { display: grid; gap: 24px; min-width: 0; align-content: start; }
 .command-block { border: 2px solid var(--line); border-radius: 10px; background: #15111d; color: #ecdefc; overflow: hidden; }
 .command-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-bottom: 1px solid #3c334b; }
 .command-heading h3 { font: 400 14px/1.5 var(--mono); margin: 0; color: #d1c4e2; }
@@ -162,6 +162,13 @@ h3 { font-weight: 800; }
 .copy:hover { background: #36513f; }
 .command-block pre { margin: 0; padding: 19px 18px; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 14px/1.9 var(--mono); }
 .command-note { margin: -2px 18px 16px; color: #b4a6c5; font-size: 13px; line-height: 1.6; }
+.command-note a { color: #ddc7ff; text-underline-offset: 3px; }
+.setup-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 24px; counter-reset: setup; }
+.setup-steps li { counter-increment: setup; display: flex; gap: 16px; align-items: flex-start; }
+.setup-steps li::before { content: counter(setup); flex: 0 0 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; font: 600 13px var(--mono); color: var(--accent-text); }
+.setup-steps strong { display: block; font-size: 17px; }
+.setup-steps p { color: var(--muted); font-size: 15px; line-height: 1.6; margin: 5px 0 0; }
+
 .faq { display: grid; grid-template-columns: .8fr 1.2fr; gap: 80px; }
 .faq .eyebrow { margin-bottom: 16px; }
 .faq > div > p:last-child { color: var(--muted); font-size: 17px; margin-top: 22px; }

@@ -41,7 +41,7 @@ def build(output, repository, site_url, base_path):
     values = {
         'STYLE_VERSION': hashlib.sha256((source / 'site.css').read_bytes()).hexdigest()[:12],
         'REPO_URL': html.escape(repository, quote=True),
-        'CLONE_URL': html.escape(repository + '.git', quote=True),
+        'INSTALL_URL': html.escape((site_url or 'https://blob.locker') + '/install.sh', quote=True),
         'DOCS_BASE': html.escape(repository + '/blob/main', quote=True),
         'BASE_PATH': html.escape(base_path, quote=True),
         'PAGE_URL': html.escape(site_url + '/' if site_url else base_path, quote=True),
@@ -63,6 +63,7 @@ def build(output, repository, site_url, base_path):
             (output / path.name).write_text(content)
         elif path.name != 'README.md':
             shutil.copy2(path, output / path.name)
+    shutil.copy2(ROOT / 'scripts/install-github-release.sh', output / 'install.sh')
     if site_url:
         with (output / 'robots.txt').open('a') as robots:
             robots.write('Sitemap: ' + site_url + '/sitemap.xml\n')

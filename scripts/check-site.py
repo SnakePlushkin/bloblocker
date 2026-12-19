@@ -117,6 +117,8 @@ def check(root):
             if parsed.fragment:
                 assert parsed.fragment in pages[target.name].ids, f'{name}: missing anchor {link}'
     check_metadata(root, pages['index.html'], base)
+    installer = Path(__file__).resolve().parent / 'install-github-release.sh'
+    assert (root / 'install.sh').read_bytes() == installer.read_bytes(), 'Hosted installer differs from tested source'
     robots = (root / 'robots.txt').read_text()
     assert 'User-agent: *' in robots and 'Allow: /' in robots, 'Missing crawler policy'
     if pages['index.html'].canonical:

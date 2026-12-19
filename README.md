@@ -34,17 +34,15 @@ Encrypted on your machine. Stored where you choose.
 
 ## Get started
 
-Install the [signed Linux/macOS release](spec/SIGNED-RELEASES.md), then:
+On macOS or Linux, paste this into your terminal:
 
 ```sh
-blob init
-blob connect claude-code --skill
-blob connect codex --skill
-blob connect opencode --skill
+curl -fsSL https://blob.locker/install.sh | sh
 ```
 
-Connect the clients you use and restart them. Save the recovery phrase privately;
-recovery requires both the phrase and stored data.
+Choose your apps, save the recovery phrase, then restart the apps. Setup installs
+the signed release, configures your terminal path and connects your clients.
+Supports Claude Desktop, Claude Code, Codex, OpenCode and Cursor.
 
 Ask one agent to save a task checkpoint, then another to resume it.
 The [quickstart](QUICKSTART.md) includes installation, source builds and a handoff

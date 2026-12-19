@@ -168,27 +168,23 @@
     </section>
 
     <section id="start" class="start wrap" aria-labelledby="start-title">
-      <div class="section-head"><div><p class="eyebrow">MAKE YOURSELF A LOCKER</p><h2 id="start-title">Start local.<br>Bring an agent.</h2></div><p>Install the signed release, create a locker, and connect your agents.</p></div>
+      <div class="section-head"><div><p class="eyebrow">MAKE YOURSELF A LOCKER</p><h2 id="start-title">One command.<br>Your apps, connected.</h2></div><p>Install Blob on macOS or Linux. Setup walks you through your locker and app connections.</p></div>
       <div class="start-grid">
         <div class="setup-notes">
-          <h3>A small setup. A lasting memory.</h3>
-          <p>You’ll need Linux or macOS, Git, and <a href="https://docs.sigstore.dev/cosign/system_config/installation/" target="_blank" rel="noopener noreferrer">Cosign 3 or newer</a>.</p>
-          <p>Keep your recovery phrase private. Recovery needs both the phrase and your stored data.</p>
-          <p>No unlocked keyring? Blob will ask for a passphrase.</p>
+          <h3>From setup to handoff.</h3>
+          <p>Choose Claude Desktop, Claude Code, Codex, OpenCode or Cursor. Connect one app or several.</p>
+          <p>Works on Apple Silicon and Intel Macs, plus Linux. No Git, Rust or administrator access needed.</p>
           <p><a class="text-link" href="{{REPO_URL}}/releases/tag/v0.1.0-rc.1" target="_blank" rel="noopener noreferrer">Download v0.1.0-rc.1</a></p>
-          <a class="text-link" href="{{DOCS_BASE}}/QUICKSTART.md" target="_blank" rel="noopener noreferrer">Quickstart &amp; source build</a>
+          <a class="text-link" href="{{DOCS_BASE}}/QUICKSTART.md" target="_blank" rel="noopener noreferrer">Manual setup &amp; source build</a>
           <div class="setup-stamp"><span class="mini-lock" aria-hidden="true"></span><span>Local by default.<br><strong>No cloud account required.</strong></span></div>
         </div>
         <div class="commands">
-          <div class="command-block"><div class="command-heading"><h3>Install the client</h3><button class="copy" type="button" data-copy-target="install-command" aria-label="Copy installation commands">Copy</button></div><pre><code id="install-command">git clone {{CLONE_URL}} bloblocker
-cd bloblocker
-sh scripts/install-github-release.sh v0.1.0-rc.1
-export PATH="$HOME/.local/bin:$PATH"
-blob --version</code></pre><p class="command-note">Verifies the release and installs to <code>~/.local/bin</code>.</p></div>
-          <div class="command-block"><div class="command-heading"><h3>Create your local locker</h3><button class="copy" type="button" data-copy-target="init-command" aria-label="Copy initialization command">Copy</button></div><pre><code id="init-command">blob init</code></pre><p class="command-note">Follow the recovery phrase checks in your terminal.</p></div>
-          <div class="command-block"><div class="command-heading"><h3>Connect your agents</h3><button class="copy" type="button" data-copy-target="connect-command" aria-label="Copy client connection commands">Copy</button></div><pre><code id="connect-command">blob connect claude-code --skill
-blob connect codex --skill
-blob connect opencode --skill</code></pre><p class="command-note">Restart the client. Ask it to use Blob to save or resume a task.</p></div>
+          <div class="command-block"><div class="command-heading"><h3>Paste into Terminal</h3><button class="copy" type="button" data-copy-target="install-command" aria-label="Copy installation command">Copy</button></div><pre><code id="install-command">curl -fsSL {{INSTALL_URL}} | sh</code></pre><p class="command-note">Verifies the signed release and installs to <code>~/.local/bin</code>. <a href="{{BASE_PATH}}install.sh" target="_blank" rel="noopener noreferrer">Read the installer.</a></p></div>
+          <ol class="setup-steps">
+            <li><div><strong>Choose your apps</strong><p>Select the apps you use. Setup handles their connection settings.</p></div></li>
+            <li><div><strong>Save your recovery phrase</strong><p>Keep it private and complete the word checks. Recovery needs the phrase and your stored data.</p></div></li>
+            <li><div><strong>Restart your apps. Try a handoff.</strong><p>Ask one agent to save a note in Blob, then another to read it.</p></div></li>
+          </ol>
         </div>
       </div>
       <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>

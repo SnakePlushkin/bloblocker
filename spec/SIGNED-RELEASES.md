@@ -6,24 +6,26 @@ Actions and Sigstore.
 
 ## Install a published signed CLI
 
-From a trusted checkout, with
-[Cosign 3 or newer](https://docs.sigstore.dev/cosign/system_config/installation/):
-
 ```sh
-sh scripts/install-github-release.sh v0.1.0-rc.1
-export PATH="$HOME/.local/bin:$PATH"
-blob --version
+curl -fsSL https://blob.locker/install.sh | sh
 ```
 
-The installer verifies the workflow identity and archive hash before installing
-to `~/.local/bin`. Pass a second argument to choose another prefix. For upgrades,
-restart the daemon and clients when idle; do not reinitialize existing lockers.
+Setup verifies the exact release workflow identity and archive hash before
+installing to `~/.local/bin`. It uses Cosign 3+ if available; otherwise it
+downloads a pinned verifier, checks its embedded SHA-256 digest and removes it
+after installation. No separate dependencies to install on macOS.
+
+The hosted script is trusted through HTTPS. You can also run
+`sh scripts/install-github-release.sh` from a trusted checkout. Use `--no-setup` for
+installation only and `--no-modify-path` to leave shell files unchanged.
+For upgrades, restart the daemon and clients when idle; keep the existing locker.
 
 ## Verify a downloaded artifact
 
 Download an artifact, `SHA256SUMS` and `SHA256SUMS.sigstore.json` from the same
 [release](https://github.com/tarnover/bloblocker/releases), keeping them together.
-Run the verifier from a trusted checkout:
+With [Cosign 3+](https://docs.sigstore.dev/cosign/system_config/installation/),
+run the verifier from a trusted checkout:
 
 ```sh
 sh scripts/verify-release.sh v0.1.0-rc.1 downloads/blob-x86_64-unknown-linux-gnu.tar.gz
@@ -66,8 +68,9 @@ does not publish to PyPI/crates.io or provide Apple notarization.
 
 ```sh
 python3 scripts/test-signed-release.py
+python3 scripts/test-setup.py
 shellcheck scripts/install-github-release.sh scripts/verify-release.sh
-actionlint .github/workflows/release.yml .github/workflows/ci.yml
+actionlint .github/workflows/release.yml .github/workflows/setup.yml
 ```
 
 See the [verification record](VERIFICATION.md#native-artifacts-and-signing)

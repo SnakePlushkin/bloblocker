@@ -2,18 +2,22 @@
 
 ## Install
 
-Clone the repository and install the signed Linux/macOS release. Requires
-[Cosign 3 or newer](https://docs.sigstore.dev/cosign/system_config/installation/):
+On macOS or Linux:
 
 ```sh
-git clone https://github.com/tarnover/bloblocker.git
-cd bloblocker
-sh scripts/install-github-release.sh v0.1.0-rc.1
-export PATH="$HOME/.local/bin:$PATH"
-blob --version
+curl -fsSL https://blob.locker/install.sh | sh
 ```
 
-To build from source instead, use the Rust version in `Cargo.toml`:
+Choose your apps, save the recovery phrase and complete the word checks. Then
+restart the apps. Setup verifies the release, configures your terminal path,
+creates a local locker if needed and connects your clients. Existing lockers
+are kept. Open a new terminal to use `blob`.
+
+For installation only, use `sh -s -- --no-setup` at the end of the command.
+Add `--no-modify-path` to leave shell files unchanged, or `--prefix PATH` to
+choose the install directory. [Read the installer](https://blob.locker/install.sh).
+
+From a repository checkout, build with the Rust version in `Cargo.toml`:
 
 ```sh
 cargo build --release -p blob-cli --locked
@@ -24,7 +28,9 @@ See [signed releases](spec/SIGNED-RELEASES.md) for manual verification. To upgra
 repeat the installer, then restart the daemon and clients when idle:
 `blob daemon stop` followed by `blob daemon start`. Do not reinitialize the locker.
 
-## Create a local locker
+## Manual setup
+
+If you skipped guided setup:
 
 ```sh
 blob init
@@ -36,7 +42,7 @@ requires both the phrase and stored data. If no OS keyring is available, Blob
 asks for a passphrase; use `blob daemon start` to unlock after restarting.
 Keep both secrets out of agent prompts and repository files.
 
-## Connect a client and its handoff skill
+### Connect more apps
 
 Run the commands for your clients, then restart them:
 
@@ -44,9 +50,12 @@ Run the commands for your clients, then restart them:
 blob connect claude-code --skill
 blob connect codex --skill
 blob connect opencode --skill
+blob connect claude-desktop
+blob connect cursor
 ```
 
-These register MCP and install the Blob skill, backing up changed files.
+These register MCP; `--skill` also installs the handoff skill for coding agents.
+Changed files are backed up.
 The default token scope is `**:rw`; use `--scope-preset safe` or explicit `--scope`
 arguments to restrict it. Client approval settings stay unchanged.
 

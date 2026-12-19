@@ -21,7 +21,9 @@ builder refuses nonempty output. Serve the generated site, not `site/` directly.
 
 In **Settings → Pages**, select **GitHub Actions** and set the custom domain to
 `blob.locker`. The `Website` workflow checks pull requests and deploys `main`.
-Run it manually after changing the domain.
+Run it manually after changing the domain. Deployments require the native
+installer checks to pass. The builder publishes `scripts/install-github-release.sh`
+as `/install.sh`; edit that source rather than keeping a second copy.
 
 | Type | Host | Value |
 |---|---|---|
