@@ -1,0 +1,36 @@
+name: Installer
+
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/install-github-release.sh', 'scripts/test-setup.py', 'scripts/test-signed-release.py', 'scripts/check-setup-release.py', '.github/workflows/setup.yml']
+  pull_request:
+    paths: ['scripts/install-github-release.sh', 'scripts/test-setup.py', 'scripts/test-signed-release.py', 'scripts/check-setup-release.py', '.github/workflows/setup.yml']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check installer and guided setup
+        run: |
+          sh -n scripts/install-github-release.sh
+          python3 scripts/test-signed-release.py
+          python3 scripts/test-setup.py
+      - name: Install the published signed release
+        run: sh scripts/install-github-release.sh --no-setup --no-modify-path --prefix "$RUNNER_TEMP/blob-setup"
+      - name: Check native client connections
+        run: python3 scripts/check-setup-release.py "$RUNNER_TEMP/blob-setup/bin/blob"

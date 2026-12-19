@@ -105,6 +105,8 @@ shutil.copyfile(source, args[args.index('--output')+1])
 ''')
         self.command('cosign', '''import os, pathlib, sys
 args = sys.argv[1:]
+if args == ['version', '--json']:
+    print('{"gitVersion":"v3.1.5"}'); sys.exit(0)
 assert args[0] == 'verify-blob'
 assert args[args.index('--certificate-oidc-issuer')+1] == 'https://token.actions.githubusercontent.com'
 identity = args[args.index('--certificate-identity')+1]
@@ -144,9 +146,11 @@ sys.exit(1 if os.environ.get('BLOB_TEST_REJECT_SIGNATURE') else 0)
     def test_wrong_release_identity_is_rejected(self):
         self.assert_refused(self.install('v9.0.0'))
 
-    def test_modified_verifier_never_executes(self):
-        (self.assets / 'verify-release.sh').write_text('touch "$BLOB_TEST_EXECUTED"\n')
-        self.assert_refused(self.install())
+    def test_no_downloaded_verifier_script_is_needed(self):
+        (self.assets / 'verify-release.sh').unlink()
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.marker.exists())
 
     def test_modified_archive_never_executes(self):
         self.archive.write_bytes(b'tampered archive')
