@@ -1,18 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>blob.locker — Your agents change. Your memory stays.</title>
-  <meta name="description" content="Start in Claude Code. Continue in Codex or any MCP-compatible agent. Encrypted files, findings, and task checkpoints that move with you across agents and sessions. Open source.">
+  <title>blob.locker — Different agents. Shared progress.</title>
+  <meta name="description" content="Shared files, findings and task checkpoints for Claude Code, Codex, OpenCode and other MCP agents. Open source, encrypted locally, stored where you choose.">
+  <meta name="keywords" content="coding agents, agent collaboration, MCP, agent handoffs, task checkpoints, encrypted storage, Claude Code, Codex, OpenCode, S3">
+  <meta name="author" content="Tarnover, LLC">
+  <meta name="application-name" content="blob.locker">
+  <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#8f2bff">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="blob.locker — Your agents change. Your memory stays.">
-  <meta property="og:description" content="Start in Claude Code. Continue in Codex or any MCP-compatible agent. Keep your files, findings, and next steps together. Encrypted locally and stored where you choose.">
-  <meta property="og:image" content="{{SOCIAL_URL}}">
-  <meta property="og:image:alt" content="The purple Blob mascot peeking out of a mint green locker, beside the blob.locker wordmark.">
-  <meta name="twitter:card" content="summary_large_image">
   {{CANONICAL}}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="blob.locker">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="{{PAGE_URL}}">
+  <meta property="og:title" content="blob.locker — Different agents. Shared progress.">
+  <meta property="og:description" content="Shared files, findings and task checkpoints for Claude Code, Codex, OpenCode and other MCP agents. Open source, encrypted locally, stored where you choose.">
+  <meta property="og:image" content="{{SOCIAL_URL}}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="{{SOCIAL_WIDTH}}">
+  <meta property="og:image:height" content="{{SOCIAL_HEIGHT}}">
+  <meta property="og:image:alt" content="blob.locker: Different agents. Shared progress. A purple blob peeks out of a mint green locker.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="blob.locker — Different agents. Shared progress.">
+  <meta name="twitter:description" content="Shared files, findings and task checkpoints for Claude Code, Codex, OpenCode and other MCP agents. Open source, encrypted locally, stored where you choose.">
+  <meta name="twitter:image" content="{{SOCIAL_URL}}">
+  <meta name="twitter:image:alt" content="blob.locker: Different agents. Shared progress. A purple blob peeks out of a mint green locker.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "blob.locker",
+    "url": "{{PAGE_URL}}",
+    "description": "Shared files, findings and task checkpoints for Claude Code, Codex, OpenCode and other MCP agents. Open source, encrypted locally, stored where you choose.",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS",
+    "image": "{{SOCIAL_URL}}",
+    "license": "{{REPO_URL}}/blob/main/LICENSE",
+    "downloadUrl": "{{REPO_URL}}/releases",
+    "softwareHelp": "{{DOCS_BASE}}/QUICKSTART.md",
+    "author": {"@type": "Organization", "name": "Tarnover, LLC", "url": "https://tarnover.com"}
+  }
+  </script>
   <link rel="icon" type="image/png" sizes="32x32" href="images/icon-32.png">
   <link rel="apple-touch-icon" href="images/icon-180.png">
   <link rel="preload" href="fonts/outfit-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>

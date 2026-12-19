@@ -2,8 +2,10 @@
 """Check generated HTML, local links, tab wiring and self-hosted assets."""
 from html.parser import HTMLParser
 from pathlib import Path
+import json
 import re
 import sys
+import struct
 from urllib.parse import unquote, urlsplit
 
 
@@ -12,10 +14,18 @@ class Page(HTMLParser):
         super().__init__()
         self.ids, self.links, self.controls, self.canonical = set(), [], [], ''
         self.h1 = 0
+        self.metadata, self.structured_data = {}, []
+        self._jsonld = None
         self.feed(path.read_text())
 
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
+        if tag == 'meta':
+            key = attrs.get('property') or attrs.get('name')
+            if key:
+                self.metadata[key] = attrs.get('content', '')
+        if tag == 'script' and attrs.get('type') == 'application/ld+json':
+            self._jsonld = ''
         if attrs.get('id'):
             assert attrs['id'] not in self.ids, f'Duplicate id: {attrs["id"]}'
             self.ids.add(attrs['id'])
@@ -32,6 +42,51 @@ class Page(HTMLParser):
             self.links.extend(item.strip().split()[0] for item in attrs['srcset'].split(','))
         for name in ('aria-controls', 'aria-labelledby', 'data-copy-target'):
             self.controls.extend(attrs.get(name, '').split())
+
+    def handle_data(self, data):
+        if self._jsonld is not None:
+            self._jsonld += data
+
+    def handle_endtag(self, tag):
+        if tag == 'script' and self._jsonld is not None:
+            self.structured_data.append(json.loads(self._jsonld))
+            self._jsonld = None
+
+
+def check_metadata(root, home, base):
+    meta = home.metadata
+    required = ('description', 'keywords', 'author', 'robots', 'og:title',
+                'og:description', 'og:type', 'og:site_name', 'og:url', 'og:image',
+                'og:image:type', 'og:image:width', 'og:image:height', 'og:image:alt',
+                'twitter:card', 'twitter:title', 'twitter:description',
+                'twitter:image', 'twitter:image:alt')
+    assert all(meta.get(key) for key in required), 'Missing search or social metadata'
+    if home.canonical:
+        assert meta['og:url'] == home.canonical, 'Share URL differs from canonical URL'
+        assert urlsplit(meta['og:image']).scheme == 'https', 'Share image requires HTTPS'
+    assert meta['twitter:card'] == 'summary_large_image', 'Expected large social preview'
+    assert meta['og:title'] == meta['twitter:title'], 'Conflicting share titles'
+    assert meta['description'] == meta['og:description'] == meta['twitter:description'], 'Conflicting descriptions'
+    assert meta['og:image'] == meta['twitter:image'], 'Conflicting share images'
+    image = urlsplit(meta['og:image'])
+    assert image.netloc == urlsplit(meta['og:url']).netloc, 'Share image must use the site host'
+    path = unquote(image.path)
+    assert path.startswith(base), 'Share image outside site base path'
+    target = root / path[len(base):]
+    assert target.resolve().is_relative_to(root.resolve()), 'Share image path escapes site'
+    assert target.is_file(), 'Share image is missing'
+    with target.open('rb') as stream:
+        header = stream.read(24)
+    assert header[:8] == b'\x89PNG\r\n\x1a\n' and meta['og:image:type'] == 'image/png', 'Expected PNG share image'
+    dimensions = struct.unpack('>II', header[16:24])
+    assert dimensions == (int(meta['og:image:width']), int(meta['og:image:height'])), 'Share image dimensions disagree'
+    assert dimensions[0] >= 600 and dimensions[1] >= 315, 'Share image too small'
+    assert target.stat().st_size < 5_000_000, 'Share image too large'
+    assert len(home.structured_data) == 1, 'Expected software structured data'
+    software = home.structured_data[0]
+    assert software['@context'] == 'https://schema.org' and software['@type'] == 'SoftwareApplication', 'Invalid software schema'
+    assert software['url'] == meta['og:url'] and software['image'] == meta['og:image'], 'Structured data URLs disagree'
+    assert software['description'] == meta['description'], 'Structured description disagrees'
 
 
 def check(root):
@@ -60,10 +115,12 @@ def check(root):
             assert target.is_file(), f'{name}: missing {link}'
             if parsed.fragment:
                 assert parsed.fragment in pages[target.name].ids, f'{name}: missing anchor {link}'
+    check_metadata(root, pages['index.html'], base)
+    assert 'noindex' in pages['404.html'].metadata.get('robots', ''), '404 must not be indexed'
     for css in root.glob('*.css'):
         for url in re.findall(r'url\(["\']?([^\)"\']+)', css.read_text()):
             assert (css.parent / url).is_file(), f'Missing CSS asset {url}'
-    print(f'PASS: {len(pages)} pages, local links, anchors, controls and all referenced assets')
+    print(f'PASS: {len(pages)} pages, links, controls, assets and social metadata')
 
 
 if __name__ == '__main__':

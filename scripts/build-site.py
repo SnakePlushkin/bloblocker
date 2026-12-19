@@ -5,6 +5,7 @@ import html
 from pathlib import Path
 import re
 import shutil
+import struct
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,12 +31,21 @@ def build(output, repository, site_url, base_path):
         raise ValueError('Base path cannot contain dot segments')
     if site_url and urlsplit(site_url).path.rstrip('/') != base_path.rstrip('/'):
         raise ValueError('Site URL path must match the base path')
+    social_path = 'images/social-collaboration.png'
+    with (source / social_path).open('rb') as image:
+        header = image.read(24)
+    if len(header) != 24 or header[:8] != b'\x89PNG\r\n\x1a\n' or header[12:16] != b'IHDR':
+        raise ValueError('Social preview must be a PNG image')
+    social_width, social_height = struct.unpack('>II', header[16:24])
     values = {
         'REPO_URL': html.escape(repository, quote=True),
         'CLONE_URL': html.escape(repository + '.git', quote=True),
         'DOCS_BASE': html.escape(repository + '/blob/main', quote=True),
         'BASE_PATH': html.escape(base_path, quote=True),
-        'SOCIAL_URL': html.escape(site_url + '/images/social.png' if site_url else base_path + 'images/social.png', quote=True),
+        'PAGE_URL': html.escape(site_url + '/' if site_url else base_path, quote=True),
+        'SOCIAL_URL': html.escape(site_url + '/' + social_path if site_url else base_path + social_path, quote=True),
+        'SOCIAL_WIDTH': str(social_width),
+        'SOCIAL_HEIGHT': str(social_height),
         'CANONICAL': '<link rel="canonical" href="' + html.escape(site_url + '/', quote=True) + '">' if site_url else '',
     }
     output.mkdir(parents=True, exist_ok=True)
