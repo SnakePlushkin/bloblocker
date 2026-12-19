@@ -380,3 +380,64 @@ async fn explicit_backup_recovery_resets_only_the_selected_object_floor() {
         .unwrap();
     assert_eq!(preserved, 7);
 }
+
+#[tokio::test]
+async fn invalid_namespace_binding_is_rejected() {
+    let backend = Arc::new(Memory::default());
+    let engine = Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+        .await
+        .unwrap();
+    let reference = ObjectRef::named("projects", "note");
+    engine
+        .put(
+            "projects",
+            "note",
+            b"valid content",
+            PutOptions::default(),
+            "test",
+        )
+        .await
+        .unwrap();
+    let account = c::Account::new(&MASTER);
+    let (original, tag) = backend.get("index/namespaces").await.unwrap().unwrap();
+    let mut index: f::Index =
+        f::read_record(4, &engine.locker_id, &account.index, &original).unwrap();
+    // A malformed first-party metadata fixture must never authorize content use.
+    index.namespaces.get_mut("projects").unwrap().nsk_mac = Some([0; 32]);
+    let bytes = f::record(
+        4,
+        &engine.locker_id,
+        &account.index,
+        &index,
+        &mut c::OsEntropy,
+    )
+    .unwrap();
+    let invalid_tag = backend
+        .put("index/namespaces", bytes.into(), PutMode::IfMatch(tag))
+        .await
+        .unwrap();
+    assert_eq!(
+        engine
+            .get(&reference, false, None)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "integrity_error"
+    );
+    let fresh = Engine::open(backend.clone(), &MASTER, Path::new(":memory:"))
+        .await
+        .unwrap();
+    assert_eq!(
+        fresh.get(&reference, false, None).await.err().unwrap().code,
+        "integrity_error"
+    );
+    backend
+        .put("index/namespaces", original, PutMode::IfMatch(invalid_tag))
+        .await
+        .unwrap();
+    assert_eq!(
+        engine.get(&reference, false, None).await.unwrap().content,
+        b"valid content"
+    );
+}
