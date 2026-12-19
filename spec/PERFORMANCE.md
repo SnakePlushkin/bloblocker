@@ -58,8 +58,8 @@ At 32 clients, write throughput improved **7.5× at 100 objects** and **5.9× at
 results were mixed, with median throughput up to 8% lower. Maximum final daemon
 RSS across trials was **80.1 MiB before, 75.5 MiB queued**; these are not peak values.
 The Linux write regressions did not recur here. The earlier single-client slowdown
-reported in [#8](https://github.com/tarnover/bloblocker/issues/8) predates the queue
-and remains a separate investigation.
+reported in [#8](https://github.com/tarnover/bloblocker/issues/8) predates the queue;
+see the initialization investigation below.
 
 ### Implications
 
@@ -68,6 +68,34 @@ Reads and other namespaces remain independent. Cross-device CAS, revision checks
 GC barriers and fsync remain enforced. An uncontended update still uses
 [4 GET + 3 PUT](catalogue-request-results.json); catalogue bytes grow with namespace
 size. Batching publication and paged catalogues are the next optimization candidates.
+
+## Initialization and write costs
+
+`114697d` creates fresh format-2 lockers directly, batches local key receipts/pins,
+and prepares empty catalogue roots concurrently. Existing locker migration and
+ordinary write ordering are unchanged.
+
+Linux/XFS, three alternating trials against `bfb6ac3`: median initialization fell
+**46%, from 5.50 s to 2.99 s**. Each trial includes eight repeat writes, one-reference
+checkpoints and resumes. The table pools samples; disk timing varied substantially.
+[Raw results](initialization-performance-results.json) include all trials and profiles;
+[the local profiler](../demo/profile_local.py) reproduces the disk workload.
+
+| Operation | Before / direct median (ms) | Before / direct p95 (ms) |
+|---|---:|---:|
+| Initialize | 5,501.6 / 2,987.5 | 5,541.2 / 4,432.6 |
+| Repeat 4 KiB write | 325.7 / 305.8 | 2,537.5 / 1,258.8 |
+| Checkpoint | 841.7 / 350.5 | 2,905.0 / 1,122.7 |
+| Resume | 44.4 / 44.7 | 110.3 / 248.9 |
+
+The sync profile counted **36 → 19 SQLite syncs during initialization**. Ordinary
+updates still use eight syncs, versus six before format 2: the additional pair
+persists the catalogue root. This cost remains part of the current publication
+protocol. Read-tail variation remained; this is an initialization improvement.
+
+On tmpfs, 1,000-object write throughput stayed within 1% at 1, 8 and 32 clients;
+workflow and artifact checks passed. A native macOS timing comparison is still
+needed before closing [#8](https://github.com/tarnover/bloblocker/issues/8).
 
 ## Method
 
