@@ -64,9 +64,39 @@ blob connect claude-code --skill
 
 Enter the original recovery phrase privately when prompted. Reconnect each app
 on this machine and restart it, then read a note saved on the first machine.
-Recovery requires both the phrase and the stored objects.
+Recovery requires both the phrase and the stored objects. Before writing on the
+new device, import a freshness checkpoint exported by a trusted device:
+
+```sh
+# Original device; keep this file separately from the bucket.
+blob doctor --export-checkpoint locker.checkpoint
+# New device, after recovery.
+blob doctor --import-checkpoint locker.checkpoint
+```
+
+Without a checkpoint, `blob doctor --trust-storage` explicitly accepts the current
+snapshot. A phrase alone cannot tell whether storage returned the newest data.
+
+## Upgrade an older locker
+
+Upgrade every client, pause writers and GC on every device, and keep a full backup.
+On a device with trusted storage and its existing cache, run:
+
+```sh
+blob doctor --migrate-namespace-keys --migrate-catalogues
+```
+
+Migration preserves encrypted payloads and history; rerunning it is safe. Older
+clients cannot read or write the activated format. Export a checkpoint for other
+devices before restarting them. Migration cannot recover legacy objects omitted
+from storage listings that no device has observed.
 
 ## Backups
 
 Stop the daemon before snapshotting a local store. Keep recovery material
 separately. File-sync mounts are not supported as live backends.
+
+Quiesce all clients before intentionally accepting a whole older backup with
+`blob doctor --accept-storage-backup --trust-storage`. This resets local revision
+floors for that locker; it does not affect other devices. Keep the recovery phrase
+and a recent freshness checkpoint outside the backed-up store.

@@ -23,7 +23,7 @@ async fn put_with_conflict_retry(e: &Engine, ns: &str, name: &str, content: &[u8
 #[tokio::test]
 async fn lifecycle_recovery_rollback() {
     let b: Arc<dyn Backend> = Arc::new(Memory::default());
-    let e = Engine::init(b.clone(), &[1; 32], std::path::Path::new(":memory:"))
+    let e = Engine::init_legacy(b.clone(), &[1; 32], std::path::Path::new(":memory:"))
         .await
         .unwrap();
     let p = PutOptions::default();
@@ -104,7 +104,7 @@ async fn lifecycle_recovery_rollback() {
 #[tokio::test]
 async fn ttl_append_only_and_canary() {
     let b: Arc<dyn Backend> = Arc::new(Memory::default());
-    let e = Engine::init(b.clone(), &[3; 32], std::path::Path::new(":memory:"))
+    let e = Engine::init_legacy(b.clone(), &[3; 32], std::path::Path::new(":memory:"))
         .await
         .unwrap();
     let ns = "projects/canary-7f3a";
@@ -155,7 +155,7 @@ async fn ttl_append_only_and_canary() {
 async fn two_engines_200_versions() {
     let b: Arc<dyn Backend> = Arc::new(Memory::default());
     let a = Arc::new(
-        Engine::init(b.clone(), &[7; 32], std::path::Path::new(":memory:"))
+        Engine::init_legacy(b.clone(), &[7; 32], std::path::Path::new(":memory:"))
             .await
             .unwrap(),
     );
@@ -214,7 +214,7 @@ async fn two_engines_200_versions() {
 async fn one_engine_many_clients() {
     let b: Arc<dyn Backend> = Arc::new(Memory::default());
     let e = Arc::new(
-        Engine::init(b, &[8; 32], std::path::Path::new(":memory:"))
+        Engine::init_legacy(b, &[8; 32], std::path::Path::new(":memory:"))
             .await
             .unwrap(),
     );
@@ -249,7 +249,7 @@ async fn one_engine_many_clients() {
 #[tokio::test]
 async fn append_only_preserves_history_at_capacity_and_through_gc() {
     let backend: Arc<dyn Backend> = Arc::new(Memory::default());
-    let engine = Engine::init(backend.clone(), &[23; 32], std::path::Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &[23; 32], std::path::Path::new(":memory:"))
         .await
         .unwrap();
     let ns = "projects/archive";
@@ -398,7 +398,7 @@ async fn append_only_preserves_history_at_capacity_and_through_gc() {
 async fn append_only_gc_removes_only_abandoned_uploads() {
     let temp = tempfile::tempdir().unwrap();
     let backend = Arc::new(blob_backend::Local::new(temp.path()).unwrap());
-    let engine = Engine::init(backend.clone(), &[9; 32], std::path::Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &[9; 32], std::path::Path::new(":memory:"))
         .await
         .unwrap();
     let ns = "projects/retained";

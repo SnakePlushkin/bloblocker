@@ -107,6 +107,9 @@ pub struct Namespace {
     /// Account-authenticated namespace key binding; absent in legacy indexes.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bytes32")]
     pub nsk_mac: Option<[u8; 32]>,
+    /// Authoritative catalogue root; absent before catalogue migration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogue: Option<String>,
 }
 mod opt_bytes32 {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
@@ -146,7 +149,14 @@ mod bytes16 {
 }
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
 pub struct Index {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub revision: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catalogues: bool,
     pub namespaces: BTreeMap<String, Namespace>,
+}
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Locker {
@@ -290,7 +300,7 @@ pub fn inspect(b: &[u8]) -> Result<(u8, bool)> {
     if b[6..8] != [0, 1] {
         return Err(Error::UnsupportedSuite);
     }
-    if !(1..=4).contains(&b[5])
+    if !(1..=7).contains(&b[5])
         || b[8] != 0
         || b[9] > 1
         || b[10..12] != [0, 0]
@@ -675,6 +685,7 @@ mod tests {
             created_at: "2026-12-19T00:00:00Z".into(),
             config: Default::default(),
             nsk_mac: Some(mac),
+            catalogue: None,
         };
         let back: Namespace = decode(&cbor(&ns).unwrap()).unwrap();
         assert_eq!(back.nsk_mac, Some(mac));

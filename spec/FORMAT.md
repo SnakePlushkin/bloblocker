@@ -1,5 +1,10 @@
 # blob.locker storage format v1
 
+New lockers use **catalogue format 2**. It retains the suite and payload encoding
+below; a kind-6 index is the activation gate. Older clients reject it. Kind-4
+indexes and mutable legacy heads remain readable for explicit migration.
+
+
 ## Crypto suite
 
 Suite `0x0001` implements X-Wing draft-connolly-cfrg-xwing-kem-06 through
@@ -87,7 +92,7 @@ All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, vi
 |---|---|---|
 | 0 | 4 | magic `"BLOB"` |
 | 4 | 1 | `format_version` = 1 |
-| 5 | 1 | `kind`: 1 version, 2 head, 3 ns keyring, 4 namespace index |
+| 5 | 1 | `kind`: 1 version, 2 head, 3 ns keyring, 4 legacy index, 5 catalogue, 6 catalogue index, 7 freshness checkpoint |
 | 6 | 2 | `suite_id` |
 | 8 | 2 | `flags`: bit0 = padded, bit1 reserved (compressed), bit2 reserved (signed); others MUST be 0 |
 | 10 | 2 | reserved, MUST be 0 |
@@ -209,15 +214,14 @@ floors, and publishes bindings with CAS. Pending namespaces remain unavailable;
 For a trusted older backup, `--accept-rollback <object-uri>` resets only that
 object's floor and can be combined with migration.
 
-Older clients can remove the new field when rewriting the index; upgrade every
-device before migration. Local pins and floors are device-local, and do not
-establish global index freshness or listing completeness on a new device.
+Revisioned indexes reject an older client's same-revision rewrite. Upgrade every
+device before migration. See [storage migration](STORAGE.md#upgrade-an-older-locker).
 
 ### Test vectors
 
 The checked-in [test vectors](vectors/suite1.json) use fixed synthetic inputs: recovery phrase → account pk + K_names + ns_id/obj_id for sample names; NSK wrap/unwrap; a version file for empty, 1-byte, 65536-byte and 200,000-byte plaintexts; a head; a keyring; an index. A test re-derives and decrypts every vector.
 
-## Conditional writes
+## Legacy conditional writes
 
 1. Read the current head and its ETag, or observe that it is absent.
 2. Enforce `if_version` when supplied; zero requires an absent object.
@@ -238,3 +242,35 @@ allows explicit acceptance. A fresh device has no previous observation history.
 Head entries include full VersionMeta flattened alongside version and file.
 CBOR map keys sort by their deterministic encoded bytes (RFC 8949 core
 deterministic ordering). Head and index IDs are CBOR byte strings.
+
+## Catalogue format 2
+
+The kind-6 namespace index adds `revision` and `catalogues: true`. Each namespace
+adds `catalogue`, an opaque root key at `ns/<ns_id>/c/r/<random32hex>`.
+Index CAS increments `revision`; revision and ciphertext identity are pinned in
+local SQLite. Lower revisions and different records at the same revision fail.
+
+Kind-5 roots contain `{revision, config, objects}`. `objects` maps object IDs to
+immutable `{file, identity}` head references. Head paths are
+`ns/<ns_id>/c/h/<obj_id>/<random32hex>`; identity is the SHA-256 of the encrypted
+kind-2 head. Roots use the existing record encoding with `K_index` and associated
+IDs `locker_id || ns_id || root_key`. Policy and membership share one root.
+
+A write reads the root, checks the object's expected version and current policy,
+uploads an immutable payload and head, then CAS-replaces the root. New payloads
+use a 32-hex-character random suffix; migrated payload paths remain unchanged.
+A root conflict retries from a fresh snapshot, retaining the original
+`if_version` and generating new upload IDs. Lost replies can leave a committed
+write; callers must reload before retrying.
+
+Listing follows every authenticated head reference, without backend LIST.
+A missing reference fails the operation. GC uses LIST only to find candidates,
+then CAS-advances the same root before deletion. This barrier invalidates all
+pre-barrier publications. Retries cannot reuse candidate filenames. GC preserves
+all retained references and keeps the one-hour age threshold for orphan files.
+
+Kind-7 checkpoints use `K_index`, the locker ID as associated IDs, and a map of
+scope keys to accepted `{revision, identity}` floors. Recovery permits reads;
+mutation and GC require checkpoint import or explicit trusted bootstrap.
+Checkpoints promise a minimum previously accepted snapshot, never the newest
+snapshot across all devices. Store them separately from backend backups.

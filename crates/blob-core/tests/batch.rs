@@ -111,7 +111,7 @@ impl Measured {
 async fn setup() -> (Arc<Measured>, Arc<Engine>) {
     let backend = Arc::new(Measured::default());
     let engine = Arc::new(
-        Engine::init(backend.clone(), &[41; 32], Path::new(":memory:"))
+        Engine::init_legacy(backend.clone(), &[41; 32], Path::new(":memory:"))
             .await
             .unwrap(),
     );
@@ -390,7 +390,9 @@ async fn observations_tolerate_other_writers_to_the_shared_sqlite_database() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("cache.sqlite");
     let backend = Arc::new(Memory::default());
-    let engine = Engine::init(backend, &[42; 32], &path).await.unwrap();
+    let engine = Engine::init_legacy(backend, &[42; 32], &path)
+        .await
+        .unwrap();
     let reference = put(&engine, "projects", "fixture").await;
     let external = rusqlite::Connection::open(&path).unwrap();
     external.busy_timeout(Duration::from_secs(5)).unwrap();

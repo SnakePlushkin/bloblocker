@@ -30,6 +30,7 @@ def main():
             # Never print init output: it contains the disposable recovery phrase.
             if denied:
                 assert result.returncode != 0, args[0]
+                return None
             elif result.returncode:
                 raise AssertionError(f'{args[0]} failed ({result.returncode})')
             return json.loads(result.stdout)
@@ -39,23 +40,17 @@ def main():
             cli(legacy, 'put', 'projects/legacy/note', data='legacy content')
             cli(legacy, 'daemon', 'stop')
             before = {p.relative_to(store): p.read_bytes() for p in (store / 'ns').rglob('*') if p.is_file()}
-            state = cli(current, 'doctor')
-            assert not state['ok'] and 'projects/legacy' in state['unauthenticated_namespaces']
-            cli(current, 'get', 'projects/legacy/note', denied=True)
-            assert cli(current, 'doctor', '--migrate-namespace-keys')['ok']
+            assert cli(current, 'doctor', '--migrate-namespace-keys', '--migrate-catalogues')['format_version'] == 2
             assert cli(current, 'get', 'projects/legacy/note')['content'] == 'legacy content'
             assert all((store / path).read_bytes() == content for path, content in before.items())
-            assert not cli(current, 'doctor', '--migrate-namespace-keys')['authenticated_namespace_keys']
+            assert cli(current, 'doctor', '--migrate-catalogues')['format_version'] == 2
             cli(current, 'daemon', 'stop')
-            # Earlier readers can still read the content; index writes omit new fields.
-            assert cli(legacy, 'get', 'projects/legacy/note')['content'] == 'legacy content'
-            cli(legacy, 'put', 'projects/old-client/note', data='older client')
-            cli(legacy, 'daemon', 'stop')
+            # The activated index is deliberately incompatible with earlier clients.
+            cli(legacy, 'get', 'projects/legacy/note', denied=True)
             assert cli(current, 'get', 'projects/legacy/note')['content'] == 'legacy content'
-            assert 'projects/old-client' in cli(current, 'doctor')['unauthenticated_namespaces']
-            assert cli(current, 'doctor', '--migrate-namespace-keys')['ok']
-            assert cli(current, 'get', 'projects/old-client/note')['content'] == 'older client'
-            print('PASS: legacy migration, unchanged objects, restart and old/new-client interoperability')
+            cli(current, 'put', 'projects/legacy/note', data='after migration')
+            assert cli(current, 'get', 'projects/legacy/note')['content'] == 'after migration'
+            print('PASS: catalogue migration, unchanged payloads, restart and old-client rejection')
         finally:
             subprocess.run([current, 'daemon', 'stop', '--json'], env={**env, 'BLOB_BINARY': current},
                            capture_output=True, timeout=10)

@@ -1,4 +1,5 @@
 //! Encrypted object engine. Authorization is applied by lockerd before these operations.
+mod catalogue;
 use blob_backend::{Backend, ETag, PutMode};
 use blob_crypto::{self as c, Account, OsEntropy, Secret};
 use blob_format::{self as f, Entry, Head, Index, Location, Meta, Namespace, NamespaceConfig};
@@ -246,6 +247,8 @@ struct NsKeys {
     head: Secret,
     wrap: Secret,
     config: NamespaceConfig,
+    catalogue: Option<String>,
+    snapshot: Option<catalogue::Snapshot>,
 }
 type HeadCache = HashMap<String, (ETag, Head)>;
 type ObservationLocks = HashMap<([u8; 16], [u8; 10]), Weak<tokio::sync::Mutex<()>>>;
@@ -254,6 +257,7 @@ pub struct Engine {
     pub backend: Arc<dyn Backend>,
     account: Account,
     pub locker_id: [u8; 16],
+    catalogue_format: std::sync::atomic::AtomicBool,
     db: Mutex<Connection>,
     heads: Mutex<HeadCache>,
     observations: Mutex<ObservationLocks>,
@@ -261,12 +265,38 @@ pub struct Engine {
     /// against the device's local pin.
     pinned: Mutex<BTreeMap<[u8; 16], [u8; 32]>>,
 }
+#[derive(Clone, Copy)]
+enum WriteKind {
+    Put,
+    Delete,
+    Restore,
+}
 impl Engine {
     pub async fn init(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
         let id = c::random(&mut OsEntropy).map_err(crypto_error)?;
         Self::init_with_id(backend, master, cache, id).await
     }
     pub async fn init_with_id(
+        backend: Arc<dyn Backend>,
+        master: &[u8; 32],
+        cache: &Path,
+        id: [u8; 16],
+    ) -> Result<Self> {
+        let engine = Self::init_legacy_with_id(backend, master, cache, id).await?;
+        engine.migrate_catalogues().await?;
+        Ok(engine)
+    }
+    /// Legacy fixture creation for compatibility checks. New lockers use `init`.
+    #[doc(hidden)]
+    pub async fn init_legacy(
+        backend: Arc<dyn Backend>,
+        master: &[u8; 32],
+        cache: &Path,
+    ) -> Result<Self> {
+        let id = c::random(&mut OsEntropy).map_err(crypto_error)?;
+        Self::init_legacy_with_id(backend, master, cache, id).await
+    }
+    async fn init_legacy_with_id(
         backend: Arc<dyn Backend>,
         master: &[u8; 32],
         cache: &Path,
@@ -335,6 +365,7 @@ impl Engine {
                         ..Default::default()
                     },
                     nsk_mac: Some(f::nsk_mac(account, &id, &ns, &nsk)),
+                    catalogue: None,
                 },
             );
         }
@@ -361,6 +392,7 @@ impl Engine {
             )
             .await
             .map_err(backend_error)?;
+        engine.set_trusted()?;
         Ok(engine)
     }
     pub async fn open(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
@@ -373,7 +405,13 @@ impl Engine {
         let account = Account::new(master);
         let id = locker.verify(&account).map_err(format_error)?;
         let engine = Self::from_account(backend, account, id, cache)?;
-        engine.migrate_namespace_keys(false).await?;
+        // Keep administration available when the local floor rejects a backup.
+        // Every data operation still reads and checks the index independently.
+        match engine.migrate_namespace_keys(false).await {
+            Ok(_) => {}
+            Err(e) if e.code == "rollback_detected" => {}
+            Err(e) => return Err(e),
+        }
         Ok(engine)
     }
     fn from_account(
@@ -386,10 +424,12 @@ impl Engine {
         db.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| Error::internal())?;
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS seen (locker BLOB NOT NULL, ns BLOB NOT NULL, obj BLOB NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(locker,ns,obj)); CREATE TABLE IF NOT EXISTS ns_pins (locker BLOB NOT NULL, ns BLOB NOT NULL, mac BLOB NOT NULL, PRIMARY KEY(locker,ns)); CREATE TABLE IF NOT EXISTS ns_creations (locker BLOB NOT NULL, ns BLOB NOT NULL, mac BLOB NOT NULL, PRIMARY KEY(locker,ns,mac));").map_err(|_|Error::internal())?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS revisions (locker BLOB NOT NULL, scope TEXT NOT NULL, revision INTEGER NOT NULL, identity BLOB NOT NULL, PRIMARY KEY(locker,scope)); CREATE TABLE IF NOT EXISTS storage_trust (locker BLOB PRIMARY KEY);").map_err(|_| Error::internal())?;
         Ok(Self {
             backend,
             account,
             locker_id: id,
+            catalogue_format: std::sync::atomic::AtomicBool::new(false),
             db: Mutex::new(db),
             heads: Mutex::new(HashMap::new()),
             observations: Mutex::new(HashMap::new()),
@@ -397,19 +437,26 @@ impl Engine {
         })
     }
     async fn index(&self) -> Result<(Index, ETag)> {
-        let (b, t) = self
-            .backend
-            .get("index/namespaces")
-            .await
-            .map_err(backend_error)?
-            .ok_or_else(Error::integrity)?;
-        Ok((
-            f::read_record(4, &self.locker_id, &self.account.index, &b).map_err(format_error)?,
-            t,
-        ))
+        self.read_index().await
+    }
+    pub async fn namespace_names(&self) -> Result<Vec<String>> {
+        Ok(self.index().await?.0.namespaces.into_keys().collect())
+    }
+    pub async fn namespace_config(&self, path: &str) -> Result<Option<NamespaceConfig>> {
+        if !self.index().await?.0.namespaces.contains_key(path) {
+            return Ok(None);
+        }
+        Ok(Some(self.namespace(path, false).await?.config))
     }
     pub async fn namespaces(&self) -> Result<BTreeMap<String, Namespace>> {
-        Ok(self.index().await?.0.namespaces)
+        let mut namespaces = self.index().await?.0.namespaces;
+        for (path, entry) in &mut namespaces {
+            if entry.catalogue.is_some() {
+                let keys = self.namespace(path, false).await?;
+                entry.config = keys.config;
+            }
+        }
+        Ok(namespaces)
     }
     async fn namespace(&self, path: &str, create: bool) -> Result<NsKeys> {
         namespace_valid(path)?;
@@ -423,6 +470,9 @@ impl Engine {
         if !index.namespaces.contains_key(path) {
             if !create {
                 return Err(Error::new("not_found", "Namespace not found"));
+            }
+            if index.catalogues {
+                self.require_trusted()?;
             }
             let nsk = Secret::new(c::random(&mut OsEntropy).map_err(crypto_error)?);
             let b = f::keyring(&self.account, &self.locker_id, &ns, &nsk, &mut OsEntropy)
@@ -456,7 +506,7 @@ impl Engine {
                                     .await
                                     .map_err(backend_error)?
                                     .ok_or_else(Error::integrity)?;
-                                return self.namespace_keys(path, entry, &bytes);
+                                return self.finish_namespace(path, entry, &bytes).await;
                             }
                             backoff(attempt).await;
                         }
@@ -468,6 +518,14 @@ impl Engine {
                 }
                 Err(e) => return Err(backend_error(e)),
             };
+            let catalogue = if index.catalogues {
+                Some(
+                    self.create_catalogue(&ns, NamespaceConfig::default(), BTreeMap::new())
+                        .await?,
+                )
+            } else {
+                None
+            };
             let mut saved = false;
             for attempt in 0..16 {
                 index
@@ -478,20 +536,9 @@ impl Engine {
                         created_at: now(),
                         config: Default::default(),
                         nsk_mac: Some(mac),
+                        catalogue: catalogue.clone(),
                     });
-                let ct = f::record(
-                    4,
-                    &self.locker_id,
-                    &self.account.index,
-                    &index,
-                    &mut OsEntropy,
-                )
-                .map_err(format_error)?;
-                match self
-                    .backend
-                    .put("index/namespaces", ct.into(), PutMode::IfMatch(tag.clone()))
-                    .await
-                {
+                match self.put_index(&mut index, tag.clone()).await {
                     Ok(_) => {
                         saved = true;
                         break;
@@ -525,7 +572,7 @@ impl Engine {
                 .map_err(backend_error)?
                 .ok_or_else(Error::integrity)?,
         };
-        self.namespace_keys(path, config, &b)
+        self.finish_namespace(path, config, &b).await
     }
     fn namespace_keys(&self, path: &str, config: &Namespace, bytes: &[u8]) -> Result<NsKeys> {
         let ns = self.account.ns_id(path);
@@ -555,6 +602,8 @@ impl Engine {
             head: c::derive(nsk.as_ref(), &ns, b"head"),
             wrap: c::derive(nsk.as_ref(), &ns, b"dek-wrap"),
             config: config.config.clone(),
+            catalogue: config.catalogue.clone(),
+            snapshot: None,
         }
     }
     /// Compare an authenticated namespace key with the one this device
@@ -683,19 +732,7 @@ impl Engine {
             if !changed {
                 break;
             }
-            let ct = f::record(
-                4,
-                &self.locker_id,
-                &self.account.index,
-                &index,
-                &mut OsEntropy,
-            )
-            .map_err(format_error)?;
-            match self
-                .backend
-                .put("index/namespaces", ct.into(), PutMode::IfMatch(tag))
-                .await
-            {
+            match self.put_index(&mut index, tag).await {
                 Ok(_) => break,
                 Err(blob_backend::Error::PreconditionFailed) if attempt < 15 => {
                     backoff(attempt).await
@@ -789,7 +826,10 @@ impl Engine {
             ));
         }
         expires(config.default_ttl.as_deref())?;
-        self.namespace(path, true).await?;
+        let keys = self.namespace(path, true).await?;
+        if keys.catalogue.is_some() {
+            return self.configure_catalogue(&keys, config).await;
+        }
         for attempt in 0..16 {
             let (mut index, tag) = self.index().await?;
             index
@@ -797,19 +837,7 @@ impl Engine {
                 .get_mut(path)
                 .ok_or_else(Error::integrity)?
                 .config = config.clone();
-            let ct = f::record(
-                4,
-                &self.locker_id,
-                &self.account.index,
-                &index,
-                &mut OsEntropy,
-            )
-            .map_err(format_error)?;
-            match self
-                .backend
-                .put("index/namespaces", ct.into(), PutMode::IfMatch(tag))
-                .await
-            {
+            match self.put_index(&mut index, tag).await {
                 Ok(_) => return Ok(()),
                 Err(blob_backend::Error::PreconditionFailed) => backoff(attempt).await,
                 Err(e) => return Err(backend_error(e)),
@@ -879,6 +907,9 @@ impl Engine {
         Ok(lock)
     }
     async fn head(&self, keys: &NsKeys, obj: &[u8; 10]) -> Result<Option<(Head, ETag)>> {
+        if keys.catalogue.is_some() {
+            return self.catalogue_head(keys, obj).await;
+        }
         let _observation = self.observation(&keys.ns, obj)?.lock_owned().await;
         self.read_head(keys, obj).await
     }
@@ -929,7 +960,8 @@ impl Engine {
         options: PutOptions,
         writer: &str,
     ) -> Result<Object> {
-        self.write(ns, name, pt, options, writer, false).await
+        self.write(ns, name, pt, options, writer, WriteKind::Put)
+            .await
     }
     async fn write(
         &self,
@@ -938,8 +970,9 @@ impl Engine {
         pt: &[u8],
         options: PutOptions,
         writer: &str,
-        deleted: bool,
+        kind: WriteKind,
     ) -> Result<Object> {
+        let deleted = matches!(kind, WriteKind::Delete);
         name_valid(name)?;
         if options.tags.len() > 32
             || options
@@ -954,6 +987,11 @@ impl Engine {
             return Err(Error::invalid("Tags or metadata exceed limits"));
         }
         let keys = self.namespace(ns, true).await?;
+        if keys.catalogue.is_some() {
+            return self
+                .write_catalogue(ns, name, pt, options, writer, kind, &keys)
+                .await;
+        }
         if pt.len() > keys.config.max_object_size {
             return Err(Error::new(
                 "too_large",
@@ -1132,7 +1170,7 @@ impl Engine {
                             .await
                             .map_err(backend_error)?
                             .ok_or_else(Error::integrity)?;
-                        self.namespace_keys(&name, config, &bytes)
+                        self.finish_namespace(&name, config, &bytes).await
                     }
                     .await;
                     (name, keys)
@@ -1222,7 +1260,8 @@ impl Engine {
             entry.version
         );
         if !entry.file.starts_with(&expected)
-            || entry.file.len() != expected.len() + 8
+            || !(entry.file.len() == expected.len() + 8
+                || keys.catalogue.is_some() && entry.file.len() == expected.len() + 32)
             || !entry.file[expected.len()..]
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit())
@@ -1322,6 +1361,9 @@ impl Engine {
     }
     pub async fn list(&self, ns: &str, include_deleted: bool) -> Result<Vec<(String, Head)>> {
         let keys = self.namespace(ns, false).await?;
+        if keys.catalogue.is_some() {
+            return self.list_catalogue(ns, &keys, include_deleted).await;
+        }
         let prefix = format!("ns/{}/h/", c::b32(&keys.ns));
         let entries = blob_backend::all(self.backend.as_ref(), &prefix)
             .await
@@ -1399,7 +1441,7 @@ impl Engine {
                 ..Default::default()
             },
             writer,
-            true,
+            WriteKind::Delete,
         )
         .await
     }
@@ -1428,7 +1470,7 @@ impl Engine {
                 if_version: Some(h.current.version),
             },
             writer,
-            false,
+            WriteKind::Restore,
         )
         .await
     }
@@ -1458,6 +1500,9 @@ impl Engine {
         Ok(())
     }
     pub async fn gc(&self) -> Result<serde_json::Value> {
+        if self.index().await?.0.catalogues {
+            return self.gc_catalogues().await;
+        }
         let mut tombstones = 0;
         let mut pruned = 0;
         for (ns, entry) in &self.namespaces().await? {
@@ -1483,7 +1528,7 @@ impl Engine {
                                 ..Default::default()
                             },
                             "gc",
-                            true,
+                            WriteKind::Delete,
                         )
                         .await;
                     if result.is_ok() {

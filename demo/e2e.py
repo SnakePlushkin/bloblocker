@@ -194,6 +194,13 @@ def main():
    recovery_args=backend_args or ['--path',str(home/'store')]
    cli('init','--recover','--phrase-file',str(phrase),*recovery_args,'--yes','--insecure-file-key',custom_env=other)
    assert cli('get',first['uri'],custom_env=other)['content']==text
+   checkpoint=root/'freshness.checkpoint'
+   cli('doctor','--export-checkpoint',str(checkpoint))
+   assert not cli('doctor',custom_env=other)['freshness_trusted']
+   cli('doctor','--import-checkpoint',str(checkpoint),custom_env=other)
+   assert cli('doctor',custom_env=other)['freshness_trusted']
+   cli('put','projects/recovery/check',input='recovered write',custom_env=other)
+
    cli('token','revoke','claude-code');time.sleep(.35)
    # A new MCP session with the revoked token must fail its initialize request.
    proc=subprocess.run([BINARY,'mcp'],input=json.dumps({'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'bad','version':'1'}}})+'\n',env={**env,'BLOB_TOKEN':a},cwd=cwd,capture_output=True,text=True,timeout=10)

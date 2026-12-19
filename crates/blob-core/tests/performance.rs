@@ -74,7 +74,7 @@ impl Backend for MeasuredBackend {
 #[tokio::test]
 async fn initialization_publishes_complete_defaults_with_twelve_writes() {
     let backend = Arc::new(MeasuredBackend::default());
-    let engine = Engine::init(backend.clone(), &[27; 32], Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &[27; 32], Path::new(":memory:"))
         .await
         .unwrap();
     assert_eq!(backend.writes.load(Ordering::SeqCst), 12);
@@ -118,7 +118,7 @@ async fn initialization_publishes_complete_defaults_with_twelve_writes() {
         .unwrap()
         .0;
     assert!(
-        Engine::init(backend.clone(), &[28; 32], Path::new(":memory:"))
+        Engine::init_legacy(backend.clone(), &[28; 32], Path::new(":memory:"))
             .await
             .is_err()
     );
@@ -145,7 +145,7 @@ async fn failed_keyring_write_leaves_a_recoverable_empty_index() {
         ..Default::default()
     });
     assert!(
-        Engine::init(backend.clone(), &[29; 32], Path::new(":memory:"))
+        Engine::init_legacy(backend.clone(), &[29; 32], Path::new(":memory:"))
             .await
             .is_err()
     );
@@ -177,7 +177,7 @@ async fn failed_keyring_write_leaves_a_recoverable_empty_index() {
 #[tokio::test]
 async fn namespace_read_retries_a_keyring_miss_from_before_index_publication() {
     let backend = Arc::new(MeasuredBackend::default());
-    let engine = Engine::init(backend.clone(), &[32; 32], Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &[32; 32], Path::new(":memory:"))
         .await
         .unwrap();
     backend.keyring_miss_once.store(true, Ordering::SeqCst);
@@ -210,7 +210,7 @@ async fn initialization_commit_conflict_does_not_overwrite_index_and_is_recovera
         .reject_index_commit_once
         .store(true, Ordering::SeqCst);
     assert_eq!(
-        Engine::init(backend.clone(), &[33; 32], &cache)
+        Engine::init_legacy(backend.clone(), &[33; 32], &cache)
             .await
             .err()
             .unwrap()
@@ -244,7 +244,7 @@ async fn initialization_commit_conflict_does_not_overwrite_index_and_is_recovera
 #[tokio::test]
 async fn parallel_namespace_reads_keep_policy_and_keyring_checks_fresh() {
     let backend = Arc::new(Memory::default());
-    let first = Engine::init(backend.clone(), &[30; 32], Path::new(":memory:"))
+    let first = Engine::init_legacy(backend.clone(), &[30; 32], Path::new(":memory:"))
         .await
         .unwrap();
     let second = Engine::open(backend.clone(), &[30; 32], Path::new(":memory:"))
@@ -302,7 +302,7 @@ async fn parallel_namespace_reads_keep_policy_and_keyring_checks_fresh() {
 #[tokio::test]
 async fn content_and_history_share_one_authenticated_head_read() {
     let backend = Arc::new(MeasuredBackend::default());
-    let engine = Engine::init(backend.clone(), &[31; 32], Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &[31; 32], Path::new(":memory:"))
         .await
         .unwrap();
     for content in [b"first".as_slice(), b"second"] {

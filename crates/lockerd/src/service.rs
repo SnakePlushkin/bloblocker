@@ -76,6 +76,22 @@ fn pair(v: &Value, k: &str) -> Result<Option<(u64, u64)>> {
 }
 impl State {
     pub async fn dispatch(&self, who: &Identity, method: &str, p: Value) -> Result<Value> {
+        if matches!(
+            method,
+            "obj.put"
+                | "obj.restore"
+                | "obj.delete"
+                | "ckpt.save"
+                | "ns.config"
+                | "admin.gc"
+                | "admin.import"
+        ) && !self.engine.catalogue_format()
+        {
+            return Err(Error::new(
+                "migration_required",
+                "Upgrade all clients, pause writers and run blob doctor --migrate-catalogues",
+            ));
+        }
         match method {
             "obj.put" => {
                 let ns = string(&p, "namespace")?;
@@ -138,13 +154,7 @@ impl State {
             "ns.config" => {
                 who.require_admin()?;
                 let ns = string(&p, "namespace")?;
-                let existing = self
-                    .engine
-                    .namespaces()
-                    .await?
-                    .remove(ns)
-                    .map(|n| n.config)
-                    .unwrap_or_default();
+                let existing = self.engine.namespace_config(ns).await?.unwrap_or_default();
                 let mut cfg = existing;
                 if let Some(v) = p.get("default_ttl") {
                     cfg.default_ttl = if v.is_null() {
@@ -213,8 +223,8 @@ impl State {
             "admin.status" => {
                 who.require_admin()?;
                 let mut objects = 0;
-                let namespaces = self.engine.namespaces().await?;
-                for ns in namespaces.keys() {
+                let namespaces = self.engine.namespace_names().await?;
+                for ns in namespaces.iter() {
                     objects += self.engine.list(ns, false).await?.len();
                 }
                 let info = self.engine.backend.describe();
@@ -232,6 +242,9 @@ impl State {
             }
             "admin.doctor" => {
                 who.require_admin()?;
+                if boolean(&p, "accept_storage_backup") {
+                    self.engine.accept_storage_backup().await?;
+                }
                 if let Some(uri) = p["accept_rollback"].as_str() {
                     self.engine.accept_rollback(&ObjectRef::uri(uri)?).await?;
                 }
@@ -256,10 +269,25 @@ impl State {
                     .engine
                     .migrate_namespace_keys(boolean(&p, "migrate_namespace_keys"))
                     .await?;
+                if boolean(&p, "migrate_catalogues") {
+                    self.engine.migrate_catalogues().await?;
+                }
+                if let Some(encoded) = p["import_checkpoint"].as_str() {
+                    let bytes = B64
+                        .decode(encoded)
+                        .map_err(|_| Error::invalid("Invalid checkpoint"))?;
+                    self.engine.import_checkpoint(&bytes).await?;
+                }
+                if boolean(&p, "trust_storage") {
+                    self.engine.trust_storage().await?;
+                }
                 let unauthenticated = self.engine.unauthenticated_namespaces().await?;
-                Ok(
-                    json!({"ok":unauthenticated.is_empty(),"authenticated_namespace_keys":migrated,"unauthenticated_namespaces":unauthenticated,"format_version":1,"suite":1,"daemon":"running","secret_storage":self.config.secret_mode,"cas_probe":boolean(&p,"backend_probe"),"clock":"local UTC; remote clock offset is not measured"}),
-                )
+                let mut result = json!({"ok":unauthenticated.is_empty(),"authenticated_namespace_keys":migrated,"unauthenticated_namespaces":unauthenticated,"format_version":self.engine.storage_format().await?,"freshness_trusted":self.engine.storage_trusted()?,"suite":1,"daemon":"running","secret_storage":self.config.secret_mode,"cas_probe":boolean(&p,"backend_probe")});
+                if boolean(&p, "export_checkpoint") {
+                    result["checkpoint"] =
+                        json!(B64.encode(self.engine.export_checkpoint().await?));
+                }
+                Ok(result)
             }
             "admin.import" => {
                 who.require_admin()?;
@@ -352,10 +380,10 @@ impl State {
         )
     }
     async fn list(&self, who: &Identity, p: &Value) -> Result<Value> {
-        let all = self.engine.namespaces().await?;
+        let all = self.engine.namespace_names().await?;
         let Some(ns) = p["namespace"].as_str() else {
             let mut out = vec![];
-            for name in all.keys().filter(|n| who.allows(n, 'r')) {
+            for name in all.iter().filter(|n| who.allows(n, 'r')) {
                 let count = self.engine.list(name, false).await?.len();
                 let access = ['r', 'w', 'd']
                     .into_iter()
@@ -367,7 +395,7 @@ impl State {
         };
         blob_core::namespace_valid(ns)?;
         let names = all
-            .keys()
+            .iter()
             .filter(|n| {
                 n.as_str() == ns || boolean(p, "recursive") && n.starts_with(&format!("{ns}/"))
             })
@@ -577,9 +605,9 @@ impl State {
             return Err(Error::invalid("limit must be 1–50"));
         }
         let mut candidates = vec![];
-        let namespaces = self.engine.namespaces().await?;
+        let namespaces = self.engine.namespace_names().await?;
         let names = namespaces
-            .keys()
+            .iter()
             .filter(|n| {
                 who.allows(n, 'r') && p["namespace"].as_str().is_none_or(|f| n.as_str() == f)
             })

@@ -131,6 +131,21 @@ enum Command {
         migrate_namespace_keys: bool,
         #[arg(long)]
         accept_rollback: Option<String>,
+        /// Upgrade storage after stopping all other writers and keeping a backup.
+        #[arg(long)]
+        migrate_catalogues: bool,
+        /// Trust the current storage snapshot without a saved freshness checkpoint.
+        #[arg(long, conflicts_with = "import_checkpoint")]
+        trust_storage: bool,
+        /// Save a freshness checkpoint separately from your storage backend.
+        #[arg(long)]
+        export_checkpoint: Option<std::path::PathBuf>,
+        /// Restore minimum known revisions from a trusted device's checkpoint.
+        #[arg(long)]
+        import_checkpoint: Option<std::path::PathBuf>,
+        /// Clear local revision floors to accept a whole older backup explicitly.
+        #[arg(long)]
+        accept_storage_backup: bool,
     },
     Inspect {
         key: String,
@@ -592,12 +607,50 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
             backend_probe,
             migrate_namespace_keys,
             accept_rollback,
+            migrate_catalogues,
+            trust_storage,
+            export_checkpoint,
+            import_checkpoint,
+            accept_storage_backup,
         } => {
-            rpc(
-                "admin.doctor",
-                json!({"backend_probe":backend_probe,"accept_rollback":accept_rollback,"migrate_namespace_keys":migrate_namespace_keys}),
-            )
-            .await?
+            let checkpoint = import_checkpoint
+                .map(|path| {
+                    std::fs::read(path)
+                        .map(|bytes| B64.encode(bytes))
+                        .map_err(|_| Error::invalid("Cannot read checkpoint"))
+                })
+                .transpose()?;
+            let mut result = rpc("admin.doctor", json!({
+                "backend_probe":backend_probe, "accept_rollback":accept_rollback,
+                "migrate_namespace_keys":migrate_namespace_keys, "migrate_catalogues":migrate_catalogues,
+                "trust_storage":trust_storage, "import_checkpoint":checkpoint,
+                "export_checkpoint":export_checkpoint.is_some(), "accept_storage_backup":accept_storage_backup,
+            })).await?;
+            if let Some(path) = export_checkpoint {
+                let encoded = result
+                    .as_object_mut()
+                    .and_then(|v| v.remove("checkpoint"))
+                    .ok_or_else(Error::internal)?;
+                let bytes = B64
+                    .decode(encoded.as_str().ok_or_else(Error::internal)?)
+                    .map_err(|_| Error::internal())?;
+                use std::io::Write;
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options
+                    .open(path)
+                    .map_err(|_| Error::invalid("Cannot create checkpoint; choose a new file"))?;
+                file.write_all(&bytes)
+                    .and_then(|_| file.sync_all())
+                    .map_err(|_| Error::internal())?;
+                result["checkpoint_saved"] = json!(true);
+            }
+            result
         }
         Command::Inspect { key } => {
             let bytes = if std::path::Path::new(&key).is_file() {
@@ -746,6 +799,11 @@ async fn init(args: Init, json_output: bool) -> Result<Value> {
     )?;
     lockerd::config::save_admin(&cfg, &token)?;
     lockerd::start().await?;
+    if args.recover && !engine.storage_trusted()? && !json_output {
+        println!(
+            "Recovered read access. Before writing, import a checkpoint with blob doctor --import-checkpoint FILE, or explicitly trust this storage with blob doctor --trust-storage."
+        );
+    }
     if !json_output {
         println!(
             "Locker created.\nNext: blob connect claude-code\n      blob connect codex\n      blob connect opencode"

@@ -43,7 +43,7 @@ async fn contents(backend: &dyn Backend) -> BTreeMap<String, Vec<u8>> {
 #[tokio::test]
 async fn new_namespaces_work_after_recovery_on_a_fresh_device() {
     let backend = Arc::new(Memory::default());
-    let engine = Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &MASTER, Path::new(":memory:"))
         .await
         .unwrap();
     assert!(
@@ -87,7 +87,7 @@ async fn new_namespaces_work_after_recovery_on_a_fresh_device() {
 #[tokio::test]
 async fn explicit_migration_preserves_all_objects_and_is_idempotent() {
     let backend = Arc::new(Memory::default());
-    let engine = Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &MASTER, Path::new(":memory:"))
         .await
         .unwrap();
     for content in [b"first".as_slice(), b"second".as_slice()] {
@@ -166,11 +166,11 @@ async fn explicit_migration_preserves_all_objects_and_is_idempotent() {
 }
 
 #[tokio::test]
-async fn persistent_pins_repair_legacy_metadata_on_reopen() {
+async fn revisioned_index_rejects_legacy_rewrite_on_reopen() {
     let backend = Arc::new(Memory::default());
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache.db");
-    let engine = Engine::init(backend.clone(), &MASTER, &cache)
+    let engine = Engine::init_legacy(backend.clone(), &MASTER, &cache)
         .await
         .unwrap();
     engine
@@ -186,18 +186,18 @@ async fn persistent_pins_repair_legacy_metadata_on_reopen() {
     legacy_index(backend.as_ref(), engine.locker_id).await;
     drop(engine);
     let recovered = Engine::open(backend, &MASTER, &cache).await.unwrap();
-    assert!(
-        recovered.namespaces().await.unwrap()["projects/pinned"]
-            .nsk_mac
-            .is_some()
+    assert_eq!(
+        recovered.namespaces().await.err().unwrap().code,
+        "rollback_detected"
     );
     assert_eq!(
         recovered
             .get(&ObjectRef::named("projects/pinned", "note"), false, None)
             .await
+            .err()
             .unwrap()
-            .content,
-        b"saved"
+            .code,
+        "rollback_detected"
     );
 }
 
@@ -250,7 +250,7 @@ impl Backend for OverlappingCreation {
 #[tokio::test]
 async fn concurrent_creators_publish_one_usable_namespace() {
     let backend = Arc::new(Memory::default());
-    Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+    Engine::init_legacy(backend.clone(), &MASTER, Path::new(":memory:"))
         .await
         .unwrap();
     let backend = Arc::new(OverlappingCreation {
@@ -300,7 +300,7 @@ async fn concurrent_creators_publish_one_usable_namespace() {
 #[tokio::test]
 async fn separate_engines_can_pin_using_one_sqlite_cache() {
     let backend = Arc::new(Memory::default());
-    let initial = Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+    let initial = Engine::init_legacy(backend.clone(), &MASTER, Path::new(":memory:"))
         .await
         .unwrap();
     initial
@@ -322,7 +322,7 @@ async fn separate_engines_can_pin_using_one_sqlite_cache() {
 #[tokio::test]
 async fn explicit_backup_recovery_resets_only_the_selected_object_floor() {
     let backend = Arc::new(Memory::default());
-    let initial = Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+    let initial = Engine::init_legacy(backend.clone(), &MASTER, Path::new(":memory:"))
         .await
         .unwrap();
     let saved = initial
@@ -384,7 +384,7 @@ async fn explicit_backup_recovery_resets_only_the_selected_object_floor() {
 #[tokio::test]
 async fn invalid_namespace_binding_is_rejected() {
     let backend = Arc::new(Memory::default());
-    let engine = Engine::init(backend.clone(), &MASTER, Path::new(":memory:"))
+    let engine = Engine::init_legacy(backend.clone(), &MASTER, Path::new(":memory:"))
         .await
         .unwrap();
     let reference = ObjectRef::named("projects", "note");
