@@ -37,9 +37,16 @@ jobs:
         run: python3 scripts/build-site.py --repository-url "$REPOSITORY_URL" --site-url "${SITE_URL/#http:/https:}"
       - name: Check links and assets
         run: python3 scripts/check-site.py dist/site
-      - uses: actions/upload-pages-artifact@v4
+      # The Pages upload action excludes dot-directories; include security.txt explicitly.
+      - name: Package website
+        working-directory: dist/site
+        run: tar --dereference --hard-dereference -cf "$RUNNER_TEMP/artifact.tar" -- * .well-known/security.txt
+      - uses: actions/upload-artifact@v4
         with:
-          path: dist/site
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
