@@ -371,3 +371,152 @@ async fn append_only_gc_removes_only_abandoned_uploads() {
         b"keep"
     );
 }
+
+#[tokio::test]
+async fn whole_backup_acceptance_reconciles_only_absent_namespace_pins() {
+    for reopen in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("cache.db");
+        let backend = Arc::new(Memory::default());
+        let mut engine = Engine::init(backend.clone(), &[34; 32], &cache)
+            .await
+            .unwrap();
+        engine
+            .put(
+                "projects",
+                "before",
+                b"retained",
+                PutOptions::default(),
+                "test",
+            )
+            .await
+            .unwrap();
+        // Another locker shares this device's database and must remain untouched.
+        let other = Engine::init(Arc::new(Memory::default()), &[35; 32], &cache)
+            .await
+            .unwrap();
+        other
+            .put(
+                "projects",
+                "other",
+                b"unchanged",
+                PutOptions::default(),
+                "test",
+            )
+            .await
+            .unwrap();
+        let pins = || {
+            let db = rusqlite::Connection::open(&cache).unwrap();
+            let mut query = db
+                .prepare("SELECT locker,ns,mac FROM ns_pins ORDER BY locker,ns")
+                .unwrap();
+            query
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, Vec<u8>>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let original_pins = pins();
+        let mut backup = Vec::new();
+        for file in blob_backend::all(backend.as_ref(), "").await.unwrap() {
+            backup.push((
+                file.key.clone(),
+                backend.get(&file.key).await.unwrap().unwrap().0,
+            ));
+        }
+        engine
+            .put(
+                "projects/later",
+                "note",
+                b"future",
+                PutOptions::default(),
+                "test",
+            )
+            .await
+            .unwrap();
+        assert!(pins().len() > original_pins.len());
+        let current_pins = pins();
+        let current_index = backend.get("index/namespaces").await.unwrap().unwrap().0;
+        backend
+            .put(
+                "index/namespaces",
+                b"invalid backup".as_slice().into(),
+                PutMode::Overwrite,
+            )
+            .await
+            .unwrap();
+        assert!(engine.accept_storage_backup().await.is_err());
+        assert!(engine.storage_trusted().unwrap());
+        assert!(
+            pins() == current_pins,
+            "an invalid backup must not reset pins"
+        );
+        backend
+            .put("index/namespaces", current_index, PutMode::Overwrite)
+            .await
+            .unwrap();
+        for file in blob_backend::all(backend.as_ref(), "").await.unwrap() {
+            backend.delete(&file.key).await.unwrap();
+        }
+        for (key, bytes) in backup {
+            backend.put(&key, bytes, PutMode::IfAbsent).await.unwrap();
+        }
+        if reopen {
+            engine = Engine::open(backend.clone(), &[34; 32], &cache)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            engine.namespaces().await.err().unwrap().code,
+            "rollback_detected"
+        );
+        engine.accept_storage_backup().await.unwrap();
+        assert!(
+            pins() == original_pins,
+            "backup acceptance must preserve only existing namespace pins"
+        );
+        assert!(!engine.storage_trusted().unwrap());
+        assert!(other.storage_trusted().unwrap());
+        engine.trust_storage().await.unwrap();
+        engine
+            .put(
+                "projects/later",
+                "note",
+                b"recreated",
+                PutOptions::default(),
+                "test",
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            engine
+                .get(&ObjectRef::named("projects/later", "note"), false, None)
+                .await
+                .unwrap()
+                .content,
+            b"recreated"
+        );
+        assert_eq!(
+            engine
+                .get(&ObjectRef::named("projects", "before"), false, None)
+                .await
+                .unwrap()
+                .content,
+            b"retained"
+        );
+        assert_eq!(
+            other
+                .get(&ObjectRef::named("projects", "other"), false, None)
+                .await
+                .unwrap()
+                .content,
+            b"unchanged"
+        );
+    }
+}

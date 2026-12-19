@@ -79,6 +79,9 @@ snapshot. A phrase alone cannot tell whether storage returned the newest data.
 
 ## Upgrade an older locker
 
+Catalogue migration and freshness checkpoints require a source build until the
+next release.
+
 Upgrade every client, pause writers and GC on every device, and keep a full backup.
 On a device with trusted storage and its existing cache, run:
 
@@ -98,5 +101,7 @@ separately. File-sync mounts are not supported as live backends.
 
 Quiesce all clients before intentionally accepting a whole older backup with
 `blob doctor --accept-storage-backup --trust-storage`. This resets local revision
-floors for that locker; it does not affect other devices. Keep the recovery phrase
-and a recent freshness checkpoint outside the backed-up store.
+floors and removes key pins for namespaces absent from that backup. Pins for
+remaining namespaces and other lockers stay intact. Restart other local clients
+afterward; other devices keep their own floors. Keep the phrase and a recent
+freshness checkpoint outside the backed-up store.

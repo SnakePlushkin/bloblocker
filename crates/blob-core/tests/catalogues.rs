@@ -46,6 +46,7 @@ impl Backend for Store {
         let stage = self.fail.load(Ordering::SeqCst);
         if (stage == 1 && key.contains("/c/h/"))
             || (stage == 2 && key.contains("/c/r/") && matches!(mode, PutMode::IfMatch(_)))
+            || (stage == 4 && key == "index/namespaces")
         {
             self.fail.store(0, Ordering::SeqCst);
             return Err(blob_backend::Error::Unavailable);
@@ -696,5 +697,62 @@ async fn same_revision_requires_the_same_record_and_explicit_backup_acceptance_i
             .unwrap()
             .code,
         "integrity_error"
+    );
+}
+
+#[tokio::test]
+async fn backup_acceptance_retains_incomplete_namespace_creation_receipts() {
+    let store = Arc::new(Store::default());
+    let cache = tempfile::tempdir().unwrap();
+    let cache_path = cache.path().join("cache.db");
+    let engine = Engine::init(store.clone(), &MASTER, &cache_path)
+        .await
+        .unwrap();
+    store.fail.store(4, Ordering::SeqCst);
+    assert!(
+        engine
+            .put(
+                "projects/interrupted",
+                "note",
+                b"unfinished",
+                PutOptions::default(),
+                "test"
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        !engine
+            .namespace_names()
+            .await
+            .unwrap()
+            .contains(&"projects/interrupted".to_owned())
+    );
+    drop(engine);
+    // This quiesced store is a valid backup of an interrupted creation.
+    let engine = Engine::open(store, &MASTER, &cache_path).await.unwrap();
+    engine.accept_storage_backup().await.unwrap();
+    engine.trust_storage().await.unwrap();
+    engine
+        .put(
+            "projects/interrupted",
+            "note",
+            b"resumed",
+            PutOptions::default(),
+            "test",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        engine
+            .get(
+                &ObjectRef::named("projects/interrupted", "note"),
+                false,
+                None
+            )
+            .await
+            .unwrap()
+            .content,
+        b"resumed"
     );
 }

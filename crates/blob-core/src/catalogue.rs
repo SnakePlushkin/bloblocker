@@ -90,46 +90,51 @@ impl Engine {
             params![self.locker_id, scope, revision as i64, identity]).map_err(|_| Error::internal())?;
         tx.commit().map_err(|_| Error::internal())
     }
-    pub(super) async fn read_index(&self) -> Result<(Index, ETag)> {
-        for attempt in 0..4 {
-            let (bytes, tag) = self
-                .backend
-                .get("index/namespaces")
-                .await
-                .map_err(backend_error)?
-                .ok_or_else(Error::integrity)?;
-            let kind = f::inspect(&bytes).map_err(format_error)?.0;
-            if kind != 4 && kind != 6 {
+    async fn load_index(&self) -> Result<(Index, ETag, [u8; 32])> {
+        let (bytes, tag) = self
+            .backend
+            .get("index/namespaces")
+            .await
+            .map_err(backend_error)?
+            .ok_or_else(Error::integrity)?;
+        let kind = f::inspect(&bytes).map_err(format_error)?.0;
+        if kind != 4 && kind != 6 {
+            return Err(Error::integrity());
+        }
+        let index: Index = f::read_record(kind, &self.locker_id, &self.account.index, &bytes)
+            .map_err(format_error)?;
+        if index.catalogues != (kind == 6) || (index.catalogues && index.revision == 0) {
+            return Err(Error::integrity());
+        }
+        for (path, entry) in &index.namespaces {
+            namespace_valid(path).map_err(|_| Error::integrity())?;
+            if entry.ns_id != self.account.ns_id(path)
+                || index.catalogues != entry.catalogue.is_some()
+            {
                 return Err(Error::integrity());
             }
-            let index: Index = f::read_record(kind, &self.locker_id, &self.account.index, &bytes)
-                .map_err(format_error)?;
-            if index.catalogues != (kind == 6) || (index.catalogues && index.revision == 0) {
-                return Err(Error::integrity());
-            }
-            for (path, entry) in &index.namespaces {
-                namespace_valid(path).map_err(|_| Error::integrity())?;
-                if entry.ns_id != self.account.ns_id(path)
-                    || index.catalogues != entry.catalogue.is_some()
+            if let Some(root) = &entry.catalogue {
+                let prefix = format!("ns/{}/c/r/", c::b32(&entry.ns_id));
+                if !root
+                    .strip_prefix(&prefix)
+                    .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
                 {
                     return Err(Error::integrity());
                 }
-                if let Some(root) = &entry.catalogue {
-                    let prefix = format!("ns/{}/c/r/", c::b32(&entry.ns_id));
-                    if !root.strip_prefix(&prefix).is_some_and(|id| {
-                        id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
-                    }) {
-                        return Err(Error::integrity());
-                    }
-                }
             }
-            // Revision zero is the pre-migration format, which did not promise
-            // identity stability. A positive recorded floor still rejects it.
-            let identity = if index.revision == 0 {
-                [0; 32]
-            } else {
-                c::hash(&bytes)
-            };
+        }
+        // Revision zero is the pre-migration format, which did not promise
+        // identity stability. A positive recorded floor still rejects it.
+        let identity = if index.revision == 0 {
+            [0; 32]
+        } else {
+            c::hash(&bytes)
+        };
+        Ok((index, tag, identity))
+    }
+    pub(super) async fn read_index(&self) -> Result<(Index, ETag)> {
+        for attempt in 0..4 {
+            let (index, tag, identity) = self.load_index().await?;
             match self.observe_revision("index/namespaces", index.revision, &identity, false) {
                 Ok(()) => {
                     self.catalogue_format
@@ -700,9 +705,17 @@ impl Engine {
         self.trust_storage().await
     }
     /// Accept a whole older backup explicitly, never as an automatic retry.
+    /// Quiesce users of this locker/cache and reopen other Engine instances afterward.
     pub async fn accept_storage_backup(&self) -> Result<()> {
+        // Authenticate the chosen backup before resetting any local trust state.
+        // Only this explicit administrative path skips the revision floor.
+        let (index, _, _) = self.load_index().await?;
+        let retained: BTreeSet<Vec<u8>> =
+            index.namespaces.values().map(|n| n.ns_id.clone()).collect();
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
-        let tx = db.transaction().map_err(|_| Error::internal())?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| Error::internal())?;
         for table in ["revisions", "seen", "storage_trust"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE locker=?"),
@@ -710,9 +723,36 @@ impl Engine {
             )
             .map_err(|_| Error::internal())?;
         }
+        // A backup can predate a namespace. Its deterministic ID may be created
+        // again with a new key; keep pins only for namespaces in this backup.
+        let namespaces = {
+            let mut statement = tx
+                .prepare("SELECT ns FROM ns_pins WHERE locker=?")
+                .map_err(|_| Error::internal())?;
+            statement
+                .query_map(params![self.locker_id], |r| r.get::<_, Vec<u8>>(0))
+                .map_err(|_| Error::internal())?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|_| Error::internal())?
+        };
+        for ns in namespaces {
+            if !retained.contains(&ns) {
+                tx.execute(
+                    "DELETE FROM ns_pins WHERE locker=? AND ns=?",
+                    params![self.locker_id, ns],
+                )
+                .map_err(|_| Error::internal())?;
+            }
+        }
+        // Creator receipts also cover keyrings uploaded before index publication.
+        // Retain them so this device can resume an interrupted creation.
         tx.commit().map_err(|_| Error::internal())?;
         drop(db);
         self.heads.lock().map_err(|_| Error::internal())?.clear();
+        self.pinned
+            .lock()
+            .map_err(|_| Error::internal())?
+            .retain(|ns, _| retained.contains(ns.as_slice()));
         Ok(())
     }
     pub(super) async fn gc_catalogues(&self) -> Result<serde_json::Value> {

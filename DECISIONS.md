@@ -12,14 +12,17 @@ offline synchronization or key rotation.
 
 ## Storage and concurrency
 
-- Writes upload immutable versions, then conditionally replace the head.
-  `if_version` rejects stale updates; losing uploads become orphans.
+- Writes upload immutable versions and heads, then conditionally replace the
+  namespace catalogue. `if_version` rejects stale updates; losing uploads become
+  orphans. The catalogue defines membership and the policy used by each write.
 - Local writes use file locks, fsync and atomic rename. S3 uses conditional
   requests; initialization rejects backends that ignore them.
-- Tombstones retain version numbers after purge. Garbage collection removes
-  deleted content after 30 days and gives orphan versions a one-hour grace period.
-- Head metadata and ETag caching avoid unnecessary downloads. Version rollback
-  memory is device-local and cannot detect every cross-device fork.
+- Tombstones retain version numbers after purge. GC advances the catalogue before
+  deleting unreferenced files; writers retry with fresh upload IDs. Deleted history
+  is pruned after 30 days, with a one-hour grace period for orphan files.
+- Device-local revision floors reject older accepted metadata. A separately
+  retained freshness checkpoint can seed another device; it does not prove
+  global freshness.
 - Batch validation shares fresh namespace metadata, reads up to eight heads
   concurrently and uses per-object locks with short SQLite transactions.
   Batches are not atomic snapshots across objects.

@@ -48,9 +48,9 @@ See [signed releases](spec/SIGNED-RELEASES.md) for manual verification. To upgra
 repeat the installer, then restart the daemon and clients when idle:
 `blob daemon stop` followed by `blob daemon start`. Do not reinitialize the locker.
 
-If `blob doctor` reports unauthenticated namespaces, upgrade and pause clients on
-all devices, back up your store, then run `blob doctor --migrate-namespace-keys`
-against storage you trust. This preserves objects and adds key authentication.
+For an older locker, follow the [storage upgrade](spec/STORAGE.md#upgrade-an-older-locker):
+upgrade all clients, pause writes and GC, back up the store, then migrate its
+metadata. Existing payloads and history are preserved.
 
 ## Manual setup
 
