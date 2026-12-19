@@ -12,10 +12,20 @@ Blob uses local directories or S3-compatible storage. Local storage is the defau
 
 See [verification](VERIFICATION.md) and [benchmarks](PERFORMANCE.md).
 
+## Local storage
+
+New lockers created by guided setup use local storage. Objects live in
+`~/.blob/store` by default, or `$BLOB_HOME/store` when overridden. `BLOB_HOME` holds local configuration and
+daemon state even when objects are stored in S3.
+
+See the [quickstart](../QUICKSTART.md) for installation and app connections.
+
 ## Create a separate S3 locker
 
-Configure credentials through environment variables, an AWS profile or a credential
-process. Native SSO is not compiled in; use a credential process when needed.
+Create a bucket first, with credentials that can list, read, write and delete
+objects under the chosen prefix. Configure credentials through environment
+variables, an AWS profile or a credential process. Native SSO is not compiled in;
+use a credential process when needed.
 
 ```sh
 export BLOB_HOME="$HOME/.blob-remote"
@@ -30,11 +40,31 @@ conditional writes and rejects incompatible backends; the probe creates and
 removes temporary objects. A passing probe is not a full provider validation.
 
 Keep `BLOB_HOME` set for later commands. `blob connect` records it for the client,
-backing up the previous registration. Restart the client afterward.
+backing up the previous registration. Restart the client, then follow
+[See it work](../QUICKSTART.md#see-it-work). Connect each additional app to this
+same `BLOB_HOME` to share the locker.
 
-This creates a new locker, not a migration. To recover an existing remote locker,
-use a fresh `BLOB_HOME`, the same backend arguments and `blob init --recover`.
-Enter the original recovery phrase privately.
+Credentials must be available when the daemon starts. `blob connect` does not
+copy AWS credentials or `AWS_PROFILE` into app settings. With shell-only
+credentials, run `blob daemon start` in that shell before opening the app.
+
+This creates a new locker; it does not migrate an existing local locker.
+
+## Use an existing S3 locker on another machine
+
+Configure storage credentials and choose a fresh `BLOB_HOME`. Use the original
+bucket, prefix, region and any `--endpoint` option:
+
+```sh
+export BLOB_HOME="$HOME/.blob-remote"
+blob init --recover --backend s3 --bucket YOUR_BUCKET --prefix blob/ --region YOUR_REGION
+blob doctor --backend-probe
+blob connect claude-code --skill
+```
+
+Enter the original recovery phrase privately when prompted. Reconnect each app
+on this machine and restart it, then read a note saved on the first machine.
+Recovery requires both the phrase and the stored objects.
 
 ## Backups
 
