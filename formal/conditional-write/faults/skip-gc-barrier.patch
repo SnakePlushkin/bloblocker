@@ -1,0 +1,13 @@
+diff --git a/crates/blob-core/src/catalogue.rs b/crates/blob-core/src/catalogue.rs
+index 226cd05..bd7c94f 100644
+--- a/crates/blob-core/src/catalogue.rs
++++ b/crates/blob-core/src/catalogue.rs
+@@ -779,7 +779,7 @@ impl Engine {
+                 }
+                 // Barrier: all writers based on the pre-LIST root must lose CAS.
+                 // A retry uploads fresh IDs, so none can publish a candidate.
+-                match self.commit_catalogue(&keys, &mut cat, tag).await {
++                match { let _ = tag; Ok::<(), Error>(()) } {
+                     Ok(()) => {}
+                     Err(e) if e.code == "conflict" && attempt < 31 => {
+                         backoff(attempt).await;

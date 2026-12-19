@@ -1,0 +1,14 @@
+diff --git a/crates/blob-core/src/catalogue.rs b/crates/blob-core/src/catalogue.rs
+index 226cd05..8e406e3 100644
+--- a/crates/blob-core/src/catalogue.rs
++++ b/crates/blob-core/src/catalogue.rs
+@@ -471,9 +471,6 @@ impl Engine {
+                 None => None,
+             };
+             let current = previous.as_ref().map_or(0, |h| h.current.version);
+-            if options.if_version.is_some_and(|v| v != current) {
+-                return Err(Error::conflict(current));
+-            }
+             if pt.len() > cat.config.max_object_size {
+                 return Err(Error::new(
+                     "too_large",

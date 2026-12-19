@@ -45,11 +45,17 @@ jobs:
           PY
       - run: cargo fmt --manifest-path formal/conditional-write/trace/Cargo.toml --check
       - run: cargo clippy --locked --manifest-path formal/conditional-write/trace/Cargo.toml -- -D warnings
-      - name: Trace real conditional writes
-        run: cargo run --locked --manifest-path formal/conditional-write/trace/Cargo.toml -- "$RUNNER_TEMP/conditional-write-traces"
+      - name: Trace real conditional writes and catalogue GC
+        run: |
+          cargo run --locked --manifest-path formal/conditional-write/trace/Cargo.toml -- "$RUNNER_TEMP/conditional-write-traces"
+          cargo run --locked --manifest-path formal/conditional-write/trace/Cargo.toml --bin catalogue_trace -- "$RUNNER_TEMP/catalogue-traces"
       - uses: jaschadub/skill-formal-proofs@77319817c724926a0095628a7acad24f5d8ab27c # 0.5.14
         with:
-          specs: formal/conditional-write/ConditionalWrite.tla
+          specs: >-
+            formal/conditional-write/ConditionalWrite.tla
+            formal/conditional-write/CatalogueShared.tla
+            formal/conditional-write/CatalogueSeparate.tla
+            formal/conditional-write/CatalogueRetry.tla
           faults: >-
             formal/conditional-write/ConditionalWrite.tla:skip-version=ConditionalCommit
             formal/conditional-write/ConditionalWrite.tla:skip-version=OneWinner
@@ -57,4 +63,17 @@ jobs:
             formal/conditional-write/ConditionalWrite.tla:skip-cas=OneWinner
             formal/conditional-write/ConditionalWrite.tla:drop-retry-guard=ConditionalCommit
             formal/conditional-write/ConditionalWrite.tla:drop-retry-guard=OneWinner
-          traces: formal/conditional-write/ConditionalWriteTrace.tla=${{ runner.temp }}/conditional-write-traces
+            formal/conditional-write/CatalogueShared.tla:skip-version=ConditionalCommit
+            formal/conditional-write/CatalogueShared.tla:skip-version=OneWinner
+            formal/conditional-write/CatalogueShared.tla:skip-cas=ConditionalCommit
+            formal/conditional-write/CatalogueShared.tla:skip-cas=OneWinner
+            formal/conditional-write/CatalogueRetry.tla:drop-retry-guard=ConditionalCommit
+            formal/conditional-write/CatalogueRetry.tla:drop-retry-guard=OneWinner
+            formal/conditional-write/CatalogueShared.tla:skip-gc-barrier=ReferencesExist
+            formal/conditional-write/CatalogueSeparate.tla:reuse-upload=ReferencesExist
+            formal/conditional-write/CatalogueSeparate.tla:skip-cas=CommittedReachable
+            formal/conditional-write/CatalogueSeparate.tla:skip-cas=AcknowledgedReachable
+            formal/conditional-write/CatalogueSeparate.tla:lower-floor=AcceptedRevisionsMonotonic
+          traces: >-
+            formal/conditional-write/ConditionalWriteTrace.tla=${{ runner.temp }}/conditional-write-traces
+            formal/conditional-write/CatalogueTrace.tla=${{ runner.temp }}/catalogue-traces

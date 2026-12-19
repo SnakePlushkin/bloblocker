@@ -337,7 +337,7 @@ async fn scenario(
     let clean =
         Arc::new(S3::with_client(bucket, &prefix, Client::from_conf(config.clone())).unwrap());
     let observer = Arc::new(
-        Engine::init(clean.clone(), &[17; 32], Path::new(":memory:"))
+        Engine::init_legacy(clean.clone(), &[17; 32], Path::new(":memory:"))
             .await
             .unwrap(),
     );

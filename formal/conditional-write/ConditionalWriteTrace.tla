@@ -18,7 +18,7 @@ Event(e) ==
      \/ e.action = "Stop" /\ Stop(e.writer)
      \/ e.action = "Aux" /\ pc[e.writer] \notin {"done", "stopped"}
         /\ UNCHANGED vars
-  /\ head' = e.head
+  /\ head'["x"] = e.head
   /\ seen'[e.writer] = e.seen
   /\ IF "attempt" \in DOMAIN e THEN attempts'[e.writer] = e.attempt ELSE TRUE
 TraceInit == Init /\ traceAt = 0

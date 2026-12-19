@@ -95,7 +95,7 @@ impl Run {
         let scratch = tempfile::tempdir().unwrap();
         let backend = Arc::new(Local::new(scratch.path().join("store")).unwrap());
         // Synthetic fixture key, never loaded from user configuration.
-        let observer = Engine::init(backend.clone(), &[17; 32], Path::new(":memory:"))
+        let observer = Engine::init_legacy(backend.clone(), &[17; 32], Path::new(":memory:"))
             .await
             .unwrap();
         observer
