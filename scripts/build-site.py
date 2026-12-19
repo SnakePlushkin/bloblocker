@@ -62,7 +62,8 @@ def build(output, repository, site_url, base_path):
         elif path.name != 'README.md':
             shutil.copy2(path, output / path.name)
     if site_url:
-        (output / 'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: ' + site_url + '/sitemap.xml\n')
+        with (output / 'robots.txt').open('a') as robots:
+            robots.write('Sitemap: ' + site_url + '/sitemap.xml\n')
         (output / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'
             + html.escape(site_url + '/') + '</loc></url></urlset>\n')

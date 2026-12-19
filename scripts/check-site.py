@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check generated HTML, local links, tab wiring and self-hosted assets."""
 from html.parser import HTMLParser
+from datetime import datetime, timezone
 from pathlib import Path
 import json
 import re
@@ -116,11 +117,22 @@ def check(root):
             if parsed.fragment:
                 assert parsed.fragment in pages[target.name].ids, f'{name}: missing anchor {link}'
     check_metadata(root, pages['index.html'], base)
+    robots = (root / 'robots.txt').read_text()
+    assert 'User-agent: *' in robots and 'Allow: /' in robots, 'Missing crawler policy'
+    if pages['index.html'].canonical:
+        assert 'Sitemap: ' + pages['index.html'].canonical + 'sitemap.xml' in robots, 'Incorrect sitemap URL'
+        assert (root / 'sitemap.xml').is_file(), 'Sitemap is missing'
+    security = (root / '.well-known/security.txt').read_text()
+    fields = dict(line.split(': ', 1) for line in security.splitlines() if line and not line.startswith('#'))
+    assert fields['Contact'].startswith('mailto:'), 'Missing security contact'
+    assert fields['Canonical'].startswith('https://') and fields['Canonical'].endswith('/.well-known/security.txt'), 'Invalid security.txt canonical URL'
+    assert fields['Policy'].startswith('https://'), 'Missing security policy'
+    assert datetime.fromisoformat(fields['Expires'].replace('Z', '+00:00')) > datetime.now(timezone.utc), 'Renew expired security.txt'
     assert 'noindex' in pages['404.html'].metadata.get('robots', ''), '404 must not be indexed'
     for css in root.glob('*.css'):
         for url in re.findall(r'url\(["\']?([^\)"\']+)', css.read_text()):
             assert (css.parent / url).is_file(), f'Missing CSS asset {url}'
-    print(f'PASS: {len(pages)} pages, links, controls, assets and social metadata')
+    print(f'PASS: {len(pages)} pages, links, assets, social metadata, robots.txt and security.txt')
 
 
 if __name__ == '__main__':
