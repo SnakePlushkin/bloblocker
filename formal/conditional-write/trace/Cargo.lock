@@ -539,6 +539,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-sdk-s3",
+ "blob-fs",
  "bytes",
  "hex",
  "sha2 0.10.9",
@@ -596,6 +597,13 @@ dependencies = [
  "hex",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "blob-fs"
+version = "0.1.0"
+dependencies = [
+ "rustix",
 ]
 
 [[package]]

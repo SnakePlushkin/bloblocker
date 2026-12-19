@@ -1,9 +1,9 @@
 name: Formal verification
 on:
   push:
-    paths: ['formal/**', 'crates/blob-core/**', 'crates/blob-backend/**', 'crates/blob-ipc/**', 'crates/lockerd/src/service.rs', 'Cargo.toml', 'Cargo.lock', '.github/workflows/formal.yml']
+    paths: ['formal/**', 'crates/blob-core/**', 'crates/blob-backend/**', 'crates/blob-fs/**', 'crates/blob-ipc/**', 'crates/lockerd/src/service.rs', 'Cargo.toml', 'Cargo.lock', '.github/workflows/formal.yml']
   pull_request:
-    paths: ['formal/**', 'crates/blob-core/**', 'crates/blob-backend/**', 'crates/blob-ipc/**', 'crates/lockerd/src/service.rs', 'Cargo.toml', 'Cargo.lock', '.github/workflows/formal.yml']
+    paths: ['formal/**', 'crates/blob-core/**', 'crates/blob-backend/**', 'crates/blob-fs/**', 'crates/blob-ipc/**', 'crates/lockerd/src/service.rs', 'Cargo.toml', 'Cargo.lock', '.github/workflows/formal.yml']
   workflow_dispatch:
   workflow_call:
 permissions:

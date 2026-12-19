@@ -36,6 +36,7 @@ late first-revision requests. This is not a checked argument for all sizes.
 | `Engine::head/read_head` reads and authenticates bytes with their ETag | `Read` | Simplified to a version; assumes authentic heads and distinct ETags for successive replacements. Local snapshot reads and observation locking are covered below. |
 | `Engine::write` compares `if_version`, increments the version, then writes the immutable object | `Upload` or `Reject` | Local guard/computation is grouped with upload; another writer cannot change this caller's snapshot. Cancellation before and after upload remains possible. |
 | Local conditional put / each S3 HTTP attempt | `Commit` or `Conflict` | One storage replacement per step. An S3 backend call can contain several SDK attempts; each must retain its original ETag and payload. |
+| Append-only policy or history-limit rejection before immutable upload | `Stop` | The request returns without modifying storage. Retention policy and GC remain outside this model. |
 | Conditional failure reads the head before returning an error | `Refresh`, `FinishConflict` | Read is separate; its returned conflict-detail version is omitted because it changes neither rule. |
 | Successful write records the observation and returns | `Reply` | Simplified local success path. SQLite failure may stop a request after commit, represented by `Stop`. |
 | Transient timeout or HTTP 503 before dispatch | `BeforeFailure`, `Retry` | Same state effect; separate live scenarios check SDK classification. Retry keeps the original ETag and payload. |
@@ -74,6 +75,11 @@ invented from the model. A cancellation after commit withholds the real reply,
 aborts the writer, and leaves the stored head intact. Final content is also read
 and checked. This validates eight chosen schedules, not every Rust execution,
 and does not independently test the storage helper's mutual exclusion.
+
+The 2026-12-18 retention update was rechecked against the unchanged concurrency
+rules: 36,790 states, all six fault probes, eight Local and eight MinIO schedules,
+and both damaged-trace checks passed. Retention and credential lifecycle are
+covered by regression tests, not this model.
 
 ## Live S3 retry evidence
 
@@ -264,7 +270,7 @@ plugin's hook can remind agents after edits.
 
 ```text
 covered:
-  - crates/blob-core/src/lib.rs b9099d5e20fa
+  - crates/blob-core/src/lib.rs 65639cd775d3
     > fn observation(&self,
     > async fn read_head(&self,
     > pub async fn put(
