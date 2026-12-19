@@ -203,19 +203,21 @@ async fn namespace_read_retries_a_keyring_miss_from_before_index_publication() {
 
 #[tokio::test]
 async fn initialization_commit_conflict_does_not_overwrite_index_and_is_recoverable() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache.db");
     let backend = Arc::new(MeasuredBackend::default());
     backend
         .reject_index_commit_once
         .store(true, Ordering::SeqCst);
     assert_eq!(
-        Engine::init(backend.clone(), &[33; 32], Path::new(":memory:"))
+        Engine::init(backend.clone(), &[33; 32], &cache)
             .await
             .err()
             .unwrap()
             .code,
         "conflict"
     );
-    let recovered = Engine::open(backend.clone(), &[33; 32], Path::new(":memory:"))
+    let recovered = Engine::open(backend.clone(), &[33; 32], &cache)
         .await
         .unwrap();
     assert!(recovered.namespaces().await.unwrap().is_empty());

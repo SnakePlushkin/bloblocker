@@ -126,6 +126,9 @@ enum Command {
     Doctor {
         #[arg(long)]
         backend_probe: bool,
+        /// Authenticate legacy namespace keys from storage you trust. Upgrade all devices first.
+        #[arg(long)]
+        migrate_namespace_keys: bool,
         #[arg(long)]
         accept_rollback: Option<String>,
     },
@@ -587,11 +590,12 @@ async fn run(cli: Cli) -> Result<Option<Value>> {
         Command::Gc => rpc("admin.gc", json!({})).await?,
         Command::Doctor {
             backend_probe,
+            migrate_namespace_keys,
             accept_rollback,
         } => {
             rpc(
                 "admin.doctor",
-                json!({"backend_probe":backend_probe,"accept_rollback":accept_rollback}),
+                json!({"backend_probe":backend_probe,"accept_rollback":accept_rollback,"migrate_namespace_keys":migrate_namespace_keys}),
             )
             .await?
         }

@@ -257,6 +257,9 @@ pub struct Engine {
     db: Mutex<Connection>,
     heads: Mutex<HeadCache>,
     observations: Mutex<ObservationLocks>,
+    /// Namespaces whose authenticated key this process already compared
+    /// against the device's local pin.
+    pinned: Mutex<BTreeMap<[u8; 16], [u8; 32]>>,
 }
 impl Engine {
     pub async fn init(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
@@ -282,6 +285,8 @@ impl Engine {
         }
         let account = Account::new(master);
         let locker = f::Locker::new(&account, id, now(), &mut OsEntropy).map_err(format_error)?;
+        let engine = Self::from_account(backend.clone(), account, id, cache)?;
+        let account = &engine.account;
         backend
             .put(
                 "locker.json",
@@ -317,7 +322,8 @@ impl Engine {
             let ns = account.ns_id(path);
             let nsk = Secret::new(c::random(&mut OsEntropy).map_err(crypto_error)?);
             let bytes =
-                f::keyring(&account, &id, &ns, &nsk, &mut OsEntropy).map_err(format_error)?;
+                f::keyring(account, &id, &ns, &nsk, &mut OsEntropy).map_err(format_error)?;
+            engine.remember_creation(&ns, &f::nsk_mac(account, &id, &ns, &nsk))?;
             keyrings.push((format!("ns/{}/keyring", c::b32(&ns)), bytes));
             index.namespaces.insert(
                 path.into(),
@@ -328,6 +334,7 @@ impl Engine {
                         default_ttl: (path == "temporary").then(|| "7d".into()),
                         ..Default::default()
                     },
+                    nsk_mac: Some(f::nsk_mac(account, &id, &ns, &nsk)),
                 },
             );
         }
@@ -354,7 +361,7 @@ impl Engine {
             )
             .await
             .map_err(backend_error)?;
-        Self::from_account(backend, account, id, cache)
+        Ok(engine)
     }
     pub async fn open(backend: Arc<dyn Backend>, master: &[u8; 32], cache: &Path) -> Result<Self> {
         let (b, _) = backend
@@ -365,7 +372,9 @@ impl Engine {
         let locker: f::Locker = serde_json::from_slice(&b).map_err(|_| Error::integrity())?;
         let account = Account::new(master);
         let id = locker.verify(&account).map_err(format_error)?;
-        Self::from_account(backend, account, id, cache)
+        let engine = Self::from_account(backend, account, id, cache)?;
+        engine.migrate_namespace_keys(false).await?;
+        Ok(engine)
     }
     fn from_account(
         backend: Arc<dyn Backend>,
@@ -376,7 +385,7 @@ impl Engine {
         let db = Connection::open(cache).map_err(|_| Error::internal())?;
         db.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| Error::internal())?;
-        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS seen (locker BLOB NOT NULL, ns BLOB NOT NULL, obj BLOB NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(locker,ns,obj));").map_err(|_|Error::internal())?;
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS seen (locker BLOB NOT NULL, ns BLOB NOT NULL, obj BLOB NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(locker,ns,obj)); CREATE TABLE IF NOT EXISTS ns_pins (locker BLOB NOT NULL, ns BLOB NOT NULL, mac BLOB NOT NULL, PRIMARY KEY(locker,ns)); CREATE TABLE IF NOT EXISTS ns_creations (locker BLOB NOT NULL, ns BLOB NOT NULL, mac BLOB NOT NULL, PRIMARY KEY(locker,ns,mac));").map_err(|_|Error::internal())?;
         Ok(Self {
             backend,
             account,
@@ -384,6 +393,7 @@ impl Engine {
             db: Mutex::new(db),
             heads: Mutex::new(HashMap::new()),
             observations: Mutex::new(HashMap::new()),
+            pinned: Mutex::new(BTreeMap::new()),
         })
     }
     async fn index(&self) -> Result<(Index, ETag)> {
@@ -417,8 +427,45 @@ impl Engine {
             let nsk = Secret::new(c::random(&mut OsEntropy).map_err(crypto_error)?);
             let b = f::keyring(&self.account, &self.locker_id, &ns, &nsk, &mut OsEntropy)
                 .map_err(format_error)?;
-            match self.backend.put(&key, b.into(), PutMode::IfAbsent).await {
-                Ok(_) | Err(blob_backend::Error::PreconditionFailed) => {}
+            let generated_mac = f::nsk_mac(&self.account, &self.locker_id, &ns, &nsk);
+            // Persist the creator's receipt before upload, including ambiguous failures.
+            self.remember_creation(&ns, &generated_mac)?;
+            let mac = match self.backend.put(&key, b.into(), PutMode::IfAbsent).await {
+                Ok(_) => generated_mac,
+                Err(blob_backend::Error::PreconditionFailed) => {
+                    let (bytes, _) = self
+                        .backend
+                        .get(&key)
+                        .await
+                        .map_err(backend_error)?
+                        .ok_or_else(Error::integrity)?;
+                    let stored = f::read_keyring(&self.account, &self.locker_id, &ns, &bytes)
+                        .map_err(format_error)?;
+                    let stored_mac = f::nsk_mac(&self.account, &self.locker_id, &ns, &stored);
+                    if self.created_here(&ns, &stored_mac)? {
+                        stored_mac
+                    } else {
+                        // Only the creator publishes its generated key's authenticator.
+                        // Wait for a concurrent creator's authenticated index entry.
+                        for attempt in 0..16 {
+                            let (fresh, _) = self.index().await?;
+                            if let Some(entry) = fresh.namespaces.get(path) {
+                                let (bytes, _) = self
+                                    .backend
+                                    .get(&key)
+                                    .await
+                                    .map_err(backend_error)?
+                                    .ok_or_else(Error::integrity)?;
+                                return self.namespace_keys(path, entry, &bytes);
+                            }
+                            backoff(attempt).await;
+                        }
+                        return Err(Error::new(
+                            "integrity_error",
+                            "Namespace creation is incomplete; restore its trusted index or retry on the creating device",
+                        ));
+                    }
+                }
                 Err(e) => return Err(backend_error(e)),
             };
             let mut saved = false;
@@ -430,6 +477,7 @@ impl Engine {
                         ns_id: ns.to_vec(),
                         created_at: now(),
                         config: Default::default(),
+                        nsk_mac: Some(mac),
                     });
                 let ct = f::record(
                     4,
@@ -486,13 +534,246 @@ impl Engine {
         }
         let nsk =
             f::read_keyring(&self.account, &self.locker_id, &ns, bytes).map_err(format_error)?;
-        Ok(NsKeys {
+        // Use only a namespace key authenticated by the account's index.
+        let Some(expected) = config.nsk_mac else {
+            return Err(Error::new(
+                "integrity_error",
+                "Namespace key needs migration; run blob doctor --migrate-namespace-keys against trusted storage",
+            ));
+        };
+        let mac = f::nsk_mac(&self.account, &self.locker_id, &ns, &nsk);
+        if !c::ct_eq(&expected, &mac) {
+            return Err(Error::integrity());
+        }
+        self.pin(&ns, &mac)?;
+        Ok(Self::keys_from_nsk(ns, &nsk, config))
+    }
+    fn keys_from_nsk(ns: [u8; 16], nsk: &[u8; 32], config: &Namespace) -> NsKeys {
+        NsKeys {
             ns,
             names: c::derive(nsk.as_ref(), &ns, b"names"),
             head: c::derive(nsk.as_ref(), &ns, b"head"),
             wrap: c::derive(nsk.as_ref(), &ns, b"dek-wrap"),
             config: config.config.clone(),
-        })
+        }
+    }
+    /// Compare an authenticated namespace key with the one this device
+    /// recorded first. Recording happens once per namespace and device.
+    fn pin(&self, ns: &[u8; 16], mac: &[u8; 32]) -> Result<()> {
+        if let Some(known) = self.pinned.lock().map_err(|_| Error::internal())?.get(ns) {
+            return if c::ct_eq(known, mac) {
+                Ok(())
+            } else {
+                Err(Error::integrity())
+            };
+        }
+        let mut db = self.db.lock().map_err(|_| Error::internal())?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| Error::internal())?;
+        let known: Option<Vec<u8>> = tx
+            .query_row(
+                "SELECT mac FROM ns_pins WHERE locker=? AND ns=?",
+                params![self.locker_id, ns],
+                |r| r.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                _ => Err(Error::internal()),
+            })?;
+        match known {
+            Some(known) if !c::ct_eq(&known, mac) => return Err(Error::integrity()),
+            Some(_) => {}
+            None => {
+                tx.execute(
+                    "INSERT INTO ns_pins(locker,ns,mac) VALUES (?,?,?)",
+                    params![self.locker_id, ns, mac.as_slice()],
+                )
+                .map_err(|_| Error::internal())?;
+            }
+        }
+        tx.commit().map_err(|_| Error::internal())?;
+        drop(db);
+        self.pinned
+            .lock()
+            .map_err(|_| Error::internal())?
+            .insert(*ns, *mac);
+        Ok(())
+    }
+    fn remember_creation(&self, ns: &[u8; 16], mac: &[u8; 32]) -> Result<()> {
+        self.db
+            .lock()
+            .map_err(|_| Error::internal())?
+            .execute(
+                "INSERT OR IGNORE INTO ns_creations(locker,ns,mac) VALUES (?,?,?)",
+                params![self.locker_id, ns, mac.as_slice()],
+            )
+            .map_err(|_| Error::internal())?;
+        Ok(())
+    }
+    fn created_here(&self, ns: &[u8; 16], mac: &[u8; 32]) -> Result<bool> {
+        self.db
+            .lock()
+            .map_err(|_| Error::internal())?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM ns_creations WHERE locker=? AND ns=? AND mac=?)",
+                params![self.locker_id, ns, mac.as_slice()],
+                |r| r.get(0),
+            )
+            .map_err(|_| Error::internal())
+    }
+    fn pinned_mac(&self, ns: &[u8; 16]) -> Result<Option<Vec<u8>>> {
+        self.db
+            .lock()
+            .map_err(|_| Error::internal())?
+            .query_row(
+                "SELECT mac FROM ns_pins WHERE locker=? AND ns=?",
+                params![self.locker_id, ns],
+                |r| r.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                _ => Err(Error::internal()),
+            })
+    }
+    /// Namespaces whose keys the index does not authenticate. Operations on
+    /// them fail closed until migration can validate their keys.
+    pub async fn unauthenticated_namespaces(&self) -> Result<Vec<String>> {
+        Ok(self
+            .index()
+            .await?
+            .0
+            .namespaces
+            .into_iter()
+            .filter(|(_, n)| n.nsk_mac.is_none())
+            .map(|(path, _)| path)
+            .collect())
+    }
+    /// Migrate legacy metadata. First-time migration requires an explicit
+    /// assertion that the legacy store is trusted; local pins permit repairs.
+    pub async fn migrate_namespace_keys(&self, trust_legacy: bool) -> Result<Vec<String>> {
+        let (index, _) = self.index().await?;
+        let mut macs = BTreeMap::new();
+        for (path, entry) in index.namespaces.iter().filter(|(_, n)| n.nsk_mac.is_none()) {
+            match self.validate_legacy_key(path, entry, trust_legacy).await {
+                Ok(mac) => {
+                    macs.insert(path.clone(), mac);
+                }
+                Err(e) if e.code == "integrity_error" || e.code == "rollback_detected" => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if macs.is_empty() {
+            return Ok(Vec::new());
+        }
+        for attempt in 0..16 {
+            let (mut index, tag) = self.index().await?;
+            let mut changed = false;
+            for (path, mac) in &macs {
+                if let Some(entry) = index.namespaces.get_mut(path)
+                    && entry.nsk_mac.is_none()
+                    && entry.ns_id == self.account.ns_id(path)
+                {
+                    entry.nsk_mac = Some(*mac);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+            let ct = f::record(
+                4,
+                &self.locker_id,
+                &self.account.index,
+                &index,
+                &mut OsEntropy,
+            )
+            .map_err(format_error)?;
+            match self
+                .backend
+                .put("index/namespaces", ct.into(), PutMode::IfMatch(tag))
+                .await
+            {
+                Ok(_) => break,
+                Err(blob_backend::Error::PreconditionFailed) if attempt < 15 => {
+                    backoff(attempt).await
+                }
+                Err(blob_backend::Error::PreconditionFailed) => return Err(Error::conflict(0)),
+                Err(e) => return Err(backend_error(e)),
+            }
+        }
+        Ok(macs.into_keys().collect())
+    }
+    async fn validate_legacy_key(
+        &self,
+        path: &str,
+        entry: &Namespace,
+        trust_legacy: bool,
+    ) -> Result<[u8; 32]> {
+        let ns = self.account.ns_id(path);
+        if entry.ns_id != ns {
+            return Err(Error::integrity());
+        }
+        let (bytes, _) = self
+            .backend
+            .get(&format!("ns/{}/keyring", c::b32(&ns)))
+            .await
+            .map_err(backend_error)?
+            .ok_or_else(Error::integrity)?;
+        let nsk =
+            f::read_keyring(&self.account, &self.locker_id, &ns, &bytes).map_err(format_error)?;
+        let mac = f::nsk_mac(&self.account, &self.locker_id, &ns, &nsk);
+        // This device already authenticated a key for this namespace, for
+        // example before an older binary rewrote the index without it.
+        if let Some(known) = self.pinned_mac(&ns)? {
+            return if c::ct_eq(&known, &mac) {
+                Ok(mac)
+            } else {
+                Err(Error::integrity())
+            };
+        }
+        if !trust_legacy {
+            return Err(Error::integrity());
+        }
+        let keys = Self::keys_from_nsk(ns, &nsk, entry);
+        let prefix = format!("ns/{}/h/", c::b32(&ns));
+        let mut listed = BTreeSet::new();
+        for item in blob_backend::all(self.backend.as_ref(), &prefix)
+            .await
+            .map_err(backend_error)?
+        {
+            let obj: [u8; 10] = c::unb32(
+                item.key
+                    .strip_prefix(&prefix)
+                    .ok_or_else(Error::integrity)?,
+            )
+            .map_err(|_| Error::integrity())?
+            .try_into()
+            .map_err(|_| Error::integrity())?;
+            // Decrypts and checks the head, and applies the rollback floor.
+            self.head(&keys, &obj).await?.ok_or_else(Error::integrity)?;
+            listed.insert(obj);
+        }
+        let observed: Vec<Vec<u8>> = {
+            let db = self.db.lock().map_err(|_| Error::internal())?;
+            let mut stmt = db
+                .prepare("SELECT obj FROM seen WHERE locker=? AND ns=? AND version>0")
+                .map_err(|_| Error::internal())?;
+            stmt.query_map(params![self.locker_id, ns], |r| r.get(0))
+                .map_err(|_| Error::internal())?
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|_| Error::internal())?
+        };
+        if observed
+            .iter()
+            .any(|obj| obj.len() != 10 || !listed.iter().any(|l| l.as_slice() == obj.as_slice()))
+        {
+            return Err(Error::integrity());
+        }
+        self.pin(&ns, &mac)?;
+        Ok(mac)
     }
     pub async fn configure(&self, path: &str, config: NamespaceConfig) -> Result<()> {
         if config.max_versions == 0
@@ -1152,27 +1433,38 @@ impl Engine {
         .await
     }
     pub async fn accept_rollback(&self, r: &ObjectRef) -> Result<()> {
-        let keys = self.namespace(&r.namespace, false).await?;
-        let obj = Self::object_id(&keys, r)?;
-        let _observation = self.observation(&keys.ns, &obj)?.lock_owned().await;
+        namespace_valid(&r.namespace)?;
+        // An explicit object URI identifies the local floor even while a legacy
+        // namespace awaits migration. This does not authorize its key or data.
+        let (ns, obj) = if let Some(obj) = r.id.filter(|_| r.name.is_none()) {
+            (self.account.ns_id(&r.namespace), obj)
+        } else {
+            let keys = self.namespace(&r.namespace, false).await?;
+            (keys.ns, Self::object_id(&keys, r)?)
+        };
+        let _observation = self.observation(&ns, &obj)?.lock_owned().await;
         self.db
             .lock()
             .map_err(|_| Error::internal())?
             .execute(
                 "DELETE FROM seen WHERE locker=? AND ns=? AND obj=?",
-                params![self.locker_id, keys.ns, obj],
+                params![self.locker_id, ns, obj],
             )
             .map_err(|_| Error::internal())?;
         self.heads
             .lock()
             .map_err(|_| Error::internal())?
-            .remove(&format!("ns/{}/h/{}", c::b32(&keys.ns), c::b32(&obj)));
+            .remove(&format!("ns/{}/h/{}", c::b32(&ns), c::b32(&obj)));
         Ok(())
     }
     pub async fn gc(&self) -> Result<serde_json::Value> {
         let mut tombstones = 0;
         let mut pruned = 0;
-        for ns in self.namespaces().await?.keys() {
+        for (ns, entry) in &self.namespaces().await? {
+            // Preserve pending namespaces until their owner completes migration.
+            if entry.nsk_mac.is_none() {
+                continue;
+            }
             for (uri, h) in self.list(ns, true).await? {
                 // Refresh policy per object; namespace configuration may have changed
                 // since the initial listing. Orphan cleanup below still applies.

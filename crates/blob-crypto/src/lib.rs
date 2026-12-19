@@ -56,6 +56,19 @@ pub fn id<const N: usize>(key: &[u8; 32], label: &[u8], name: &str) -> [u8; N] {
     out.copy_from_slice(&full[..N]);
     out
 }
+/// HMAC-SHA256 over the concatenation of `parts`.
+pub fn mac(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC accepts 32-byte keys");
+    for part in parts {
+        mac.update(part);
+    }
+    mac.finalize().into_bytes().into()
+}
+/// Constant-time equality for secret-dependent byte strings.
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    use subtle::ConstantTimeEq;
+    a.len() == b.len() && bool::from(a.ct_eq(b))
+}
 pub fn b32(bytes: &[u8]) -> String {
     data_encoding::BASE32_NOPAD
         .encode(bytes)
@@ -87,6 +100,8 @@ pub struct Account {
     pub names: Secret,
     pub index: Secret,
     pub local: Secret,
+    /// Authenticates namespace keys recorded in the namespace index.
+    pub nsk_auth: Secret,
 }
 impl Account {
     pub fn new(master: &[u8; 32]) -> Self {
@@ -95,6 +110,7 @@ impl Account {
             names: derive(master, b"blob.locker/v1", b"names"),
             index: derive(master, b"blob.locker/v1", b"index"),
             local: derive(master, b"blob.locker/v1", b"local"),
+            nsk_auth: derive(master, b"blob.locker/v1", b"nsk-auth"),
         }
     }
     pub fn public_key(&self) -> Vec<u8> {

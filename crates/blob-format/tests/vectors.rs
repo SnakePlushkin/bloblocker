@@ -85,6 +85,7 @@ fn vectors() {
             ns_id: ns.to_vec(),
             created_at: "2026-12-16T00:00:00Z".into(),
             config: Default::default(),
+            nsk_mac: None,
         },
     );
     let idx = f::record(4, &loc.locker, &a.index, &index, &mut rng).unwrap();

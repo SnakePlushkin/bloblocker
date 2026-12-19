@@ -104,6 +104,32 @@ pub struct Namespace {
     pub ns_id: Vec<u8>,
     pub created_at: String,
     pub config: NamespaceConfig,
+    /// Account-authenticated namespace key binding; absent in legacy indexes.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_bytes32")]
+    pub nsk_mac: Option<[u8; 32]>,
+}
+mod opt_bytes32 {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    pub fn serialize<S: Serializer>(v: &Option<[u8; 32]>, s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(b) => s.serialize_bytes(b),
+            None => s.serialize_none(),
+        }
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[u8; 32]>, D::Error> {
+        match ciborium::value::Value::deserialize(d)? {
+            ciborium::value::Value::Null => Ok(None),
+            ciborium::value::Value::Bytes(b) => b
+                .try_into()
+                .map(Some)
+                .map_err(|_| D::Error::custom("expected 32 bytes")),
+            _ => Err(D::Error::custom("expected bytes")),
+        }
+    }
+}
+/// Authenticator binding a namespace key to this account, locker and namespace.
+pub fn nsk_mac(account: &Account, locker: &[u8; 16], ns: &[u8; 16], nsk: &[u8; 32]) -> [u8; 32] {
+    c::mac(&account.nsk_auth, &[b"blob/v1/nsk-auth\0", locker, ns, nsk])
 }
 mod bytes16 {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
@@ -633,6 +659,30 @@ mod tests {
             bad[i] ^= 1;
             assert!(read_keyring(&a, &[2; 16], &[3; 16], &bad).is_err(), "{i}");
         }
+    }
+    #[test]
+    fn namespace_authenticator_round_trips_and_is_optional() {
+        let a = Account::new(&[1; 32]);
+        let mac = nsk_mac(&a, &[2; 16], &[3; 16], &[4; 32]);
+        assert_ne!(mac, nsk_mac(&a, &[2; 16], &[3; 16], &[5; 32]));
+        assert_ne!(mac, nsk_mac(&a, &[2; 16], &[6; 16], &[4; 32]));
+        assert_ne!(
+            mac,
+            nsk_mac(&Account::new(&[0; 32]), &[2; 16], &[3; 16], &[4; 32])
+        );
+        let mut ns = Namespace {
+            ns_id: vec![3; 16],
+            created_at: "2026-12-19T00:00:00Z".into(),
+            config: Default::default(),
+            nsk_mac: Some(mac),
+        };
+        let back: Namespace = decode(&cbor(&ns).unwrap()).unwrap();
+        assert_eq!(back.nsk_mac, Some(mac));
+        // Older indexes omit the field entirely; their encoding is unchanged.
+        ns.nsk_mac = None;
+        let legacy = cbor(&ns).unwrap();
+        assert!(!legacy.windows(7).any(|w| w == b"nsk_mac"));
+        assert_eq!(decode::<Namespace>(&legacy).unwrap().nsk_mac, None);
     }
     proptest! {#![proptest_config(ProptestConfig::with_cases(12))]#[test]fn arbitrary(n in 0usize..2*1024*1024,a in 0usize..2*1024*1024,b in 0usize..2*1024*1024){let pt=(0..n).map(|i|(i%251)as u8).collect::<Vec<_>>();let bytes=version(loc(),&[7;32],&meta(&pt),&pt,&mut c::OsEntropy).unwrap();let r=VersionReader::new(loc(),&[7;32],&bytes).unwrap();prop_assert_eq!(r.all(&bytes).unwrap(),pt.clone());let start=a.min(b).min(n);let end=a.max(b).min(n);let mut chunks=Vec::new();if start<end{for i in start/CHUNK..=(end-1)/CHUNK{let cr=r.chunk_range(i).unwrap();chunks.extend(r.chunk(i,&bytes[cr.start as usize..cr.end as usize]).unwrap());}prop_assert_eq!(&chunks[start%CHUNK..start%CHUNK+end-start],&pt[start..end]);}}}
 }

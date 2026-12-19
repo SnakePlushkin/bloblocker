@@ -47,6 +47,7 @@ def main():
                     assert (root / "locker/admin.token").exists()
                     cli("daemon", "stop", binary=legacy)
                     cli("daemon", "start")
+                    assert cli("doctor", "--migrate-namespace-keys")["ok"]
                 config = tomllib.loads((root / "locker/config.toml").read_text())
                 assert config["secret_mode"] == "keyring"
                 assert not (root / "locker/admin.token").exists()

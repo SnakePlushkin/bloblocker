@@ -19,7 +19,8 @@ HKDF-SHA256(ikm = master_secret, salt = "blob.locker/v1", info = <label>) ->
    ├─ "account-kem"   32 B  -> X-Wing decapsulation seed -> account keypair (pk 1216 B)
    ├─ "names"         32 B  -> K_names (HMAC key for ns_id)
    ├─ "index"         32 B  -> K_index (encrypts namespace index + key check)
-   └─ "local"         32 B  -> K_local (reserved: local cache encryption, unused in v1)
+   ├─ "local"         32 B  -> K_local (reserved: local cache encryption, unused in v1)
+   └─ "nsk-auth"      32 B  -> K_nskauth (namespace key authentication)
 
 Per namespace:
    NSK  = 32 random bytes, wrapped to the account X-Wing public key (ns keyring file)
@@ -177,14 +178,40 @@ wrapped_nsk = XChaCha20-Poly1305(KEK, wrap_nonce, NSK, aad = prefix..key_gen || 
 
 Version 1 writes exactly one entry: the account recipient.
 
+Readers require the namespace key to match the account-authenticated `nsk_mac`
+in the namespace index before using it:
+
+```
+nsk_mac = HMAC-SHA256(K_nskauth, "blob/v1/nsk-auth\0" || locker_id || ns_id || NSK)
+```
+
+A missing or mismatched binding returns `integrity_error`.
+
 ### Kind 4: namespace index
 
 ```
 prefix (12) || locker_id 16 || nonce 24 || ct
-ct = XChaCha20-Poly1305(K_index, nonce, CBOR({ "namespaces": { path: { "ns_id": bytes16, "created_at": str, "config": {...} } } }), aad = prefix..locker_id)
+ct = XChaCha20-Poly1305(K_index, nonce, CBOR({ "namespaces": { path: { "ns_id": bytes16, "created_at": str, "config": {...}, "nsk_mac": bytes32 } } }), aad = prefix..locker_id)
 ```
 
-Updated with CAS.
+Updated with CAS. Legacy indexes omit `nsk_mac`; their existing encoding and
+object ciphertext remain unchanged. Devices pin accepted bindings locally.
+Creation receipts are saved locally before keyring upload so interrupted
+creation can resume on the creating device without adopting an unrecorded key.
+
+#### Legacy migration
+
+Upgrade and pause all clients, back up the store, then run
+`blob doctor --migrate-namespace-keys` against storage you trust. This explicitly
+establishes trust in legacy keys, checks all listed heads and local observation
+floors, and publishes bindings with CAS. Pending namespaces remain unavailable;
+`blob doctor` lists them. Existing local pins allow metadata repair on reopen.
+For a trusted older backup, `--accept-rollback <object-uri>` resets only that
+object's floor and can be combined with migration.
+
+Older clients can remove the new field when rewriting the index; upgrade every
+device before migration. Local pins and floors are device-local, and do not
+establish global index freshness or listing completeness on a new device.
 
 ### Test vectors
 

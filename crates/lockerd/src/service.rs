@@ -252,9 +252,13 @@ impl State {
                             )
                         })?;
                 }
-                self.engine.namespaces().await?;
+                let migrated = self
+                    .engine
+                    .migrate_namespace_keys(boolean(&p, "migrate_namespace_keys"))
+                    .await?;
+                let unauthenticated = self.engine.unauthenticated_namespaces().await?;
                 Ok(
-                    json!({"ok":true,"format_version":1,"suite":1,"daemon":"running","secret_storage":self.config.secret_mode,"cas_probe":boolean(&p,"backend_probe"),"clock":"local UTC; remote clock offset is not measured"}),
+                    json!({"ok":unauthenticated.is_empty(),"authenticated_namespace_keys":migrated,"unauthenticated_namespaces":unauthenticated,"format_version":1,"suite":1,"daemon":"running","secret_storage":self.config.secret_mode,"cas_probe":boolean(&p,"backend_probe"),"clock":"local UTC; remote clock offset is not measured"}),
                 )
             }
             "admin.import" => {
