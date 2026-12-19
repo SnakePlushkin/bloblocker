@@ -6,7 +6,7 @@ The backend observes opaque identifiers, padded sizes, counts and access pattern
 
 Keyring-backed lockers also keep the admin token in the keyring. Other modes use an owner-only credential file. `blob token rotate-admin` replaces it and revokes previous admin sessions. `blob phrase show` requires an interactive terminal.
 
-Agent downloads and exports create new files only and reject hidden paths and symlinks. Append-only namespaces retain all saved versions, reject expiration and stop writes at the configured history limit; uncommitted orphan uploads can still be collected. Before changing retention policy, quiesce writers and GC on all devices; in-flight operations use their existing policy snapshot. Ordinary namespaces use bounded retention, so write access can age out older versions.
+Agent downloads and exports create new files only and reject hidden paths and symlinks below the resolved output root. Append-only namespaces retain all saved versions, reject expiration and stop writes at the configured history limit; uncommitted orphan uploads can still be collected. Before changing retention policy, quiesce writers and GC on all devices; in-flight operations use their existing policy snapshot. Ordinary namespaces use bounded retention, so write access can age out older versions.
 
 No cryptographic audit or production-hardening certification is claimed. The canonical format, algorithm revisions and public test fixtures are in `spec/FORMAT.md` and `spec/vectors`. Deliberately insecure examples under `demo/sample-app` are review fixtures, not server software.
 

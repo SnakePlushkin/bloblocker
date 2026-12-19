@@ -35,6 +35,30 @@ class FileOutputTests(unittest.TestCase):
         subprocess.run([BINARY, "daemon", "stop"], env=self.env, capture_output=True, timeout=10)
         self.temp.cleanup()
 
+    def test_absolute_root_alias_is_supported(self):
+        # macOS exposes /private/var through /var; emulate that alias on any Unix.
+        alias = self.root / 'root-alias'
+        alias.symlink_to(self.root, target_is_directory=True)
+        self.client.tool('blob_get', {'uri': self.note['uri'], 'save_to': str(alias / 'work' / 'alias-note.txt')})
+        self.assertEqual((self.work / 'alias-note.txt').read_text(), 'new content')
+        # An alias below the authorized root must still be rejected.
+        (self.work / 'loop').symlink_to(self.work, target_is_directory=True)
+        self.client.tool('blob_get', {'uri': self.note['uri'], 'save_to': str(alias / 'work' / 'loop' / 'denied.txt')}, error='forbidden')
+        self.assertFalse((self.work / 'denied.txt').exists())
+        # An external alias chain resolving exactly to the root stays confined.
+        chained = self.root / 'chained-alias'
+        chained.symlink_to(self.work / 'loop', target_is_directory=True)
+        self.client.tool('blob_get', {'uri': self.note['uri'], 'save_to': str(chained / 'chained.txt')})
+        self.assertEqual((self.work / 'chained.txt').read_text(), 'new content')
+        self.client.tool('blob_get', {'uri': self.note['uri'], 'save_to': str(chained / '.envrc')}, error='forbidden')
+        self.assertFalse((self.work / '.envrc').exists())
+        outside = self.root / 'outside'
+        outside.mkdir()
+        outside_alias = self.root / 'outside-alias'
+        outside_alias.symlink_to(outside, target_is_directory=True)
+        self.client.tool('blob_get', {'uri': self.note['uri'], 'save_to': str(outside_alias / 'denied.txt')}, error='forbidden')
+        self.assertFalse((outside / 'denied.txt').exists())
+
     def test_output_preserves_existing_file(self):
         self.client.tool("blob_get", {"uri": self.note["uri"], "save_to": "fresh.txt"})
         self.assertEqual((self.work / "fresh.txt").read_text(), "new content")

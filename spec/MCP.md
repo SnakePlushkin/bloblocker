@@ -82,7 +82,7 @@ Input:
     "bytes":      { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "[start, end), 0-based" },
     "max_tokens": { "type": "integer", "minimum": 1, "default": 8000 },
     "encoding":   { "type": "string", "enum": ["utf8", "base64"], "default": "utf8" },
-    "save_to":    { "type": "string", "description": "Write the content to this local path instead of returning it. Must be a new file inside an allowed root. Existing files, symlinks and hidden path components are rejected." },
+    "save_to":    { "type": "string", "description": "Write the content to this local path instead of returning it. Must be a new file inside an allowed root. Existing files, hidden path components and symlinks below the resolved allowed root are rejected." },
     "include_deleted": { "type": "boolean", "default": false }
   },
   "description": "Give uri, or namespace + name. Use at most one of lines and bytes."

@@ -117,6 +117,27 @@ impl Server {
                 "Path must stay inside an allowed root",
             ));
         }
+        let p = if write && !self.roots.iter().any(|root| p.starts_with(root)) {
+            // Resolve aliases to the registered root (e.g. macOS /var), while
+            // preserving every supplied suffix component for no-follow traversal.
+            // Search from the outermost ancestor so a loop inside the root
+            // cannot be mistaken for a new authorized root.
+            let ancestors: Vec<_> = p.ancestors().collect();
+            let (alias, root) = ancestors
+                .into_iter()
+                .rev()
+                .find_map(|ancestor| {
+                    let canonical = std::fs::canonicalize(ancestor).ok()?;
+                    self.roots
+                        .iter()
+                        .find(|root| **root == canonical)
+                        .map(|root| (ancestor, root))
+                })
+                .ok_or_else(|| Error::new("forbidden", "Path escapes allowed roots"))?;
+            root.join(p.strip_prefix(alias).map_err(|_| Error::internal())?)
+        } else {
+            p
+        };
         if write {
             let root = self
                 .roots
@@ -158,8 +179,8 @@ impl Server {
         if write && std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(Error::new("forbidden", "Output must not be a symlink"));
         }
-        // Preserve the original path for writes so descriptor traversal also
-        // rejects symlink aliases whose target happens to be inside the root.
+        // Preserve the root-relative suffix for writes so descriptor traversal
+        // rejects symlinks below the resolved authorized root.
         Ok(if write { p } else { resolved })
     }
     async fn checkpoint_context(&self, p: &mut Value) -> Result<()> {
