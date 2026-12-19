@@ -284,9 +284,7 @@ impl Engine {
         cache: &Path,
         id: [u8; 16],
     ) -> Result<Self> {
-        let engine = Self::init_legacy_with_id(backend, master, cache, id).await?;
-        engine.migrate_catalogues().await?;
-        Ok(engine)
+        Self::init_format(backend, master, cache, id, true).await
     }
     /// Legacy fixture creation for compatibility checks. New lockers use `init`.
     #[doc(hidden)]
@@ -296,13 +294,14 @@ impl Engine {
         cache: &Path,
     ) -> Result<Self> {
         let id = c::random(&mut OsEntropy).map_err(crypto_error)?;
-        Self::init_legacy_with_id(backend, master, cache, id).await
+        Self::init_format(backend, master, cache, id, false).await
     }
-    async fn init_legacy_with_id(
+    async fn init_format(
         backend: Arc<dyn Backend>,
         master: &[u8; 32],
         cache: &Path,
         id: [u8; 16],
+        catalogues: bool,
     ) -> Result<Self> {
         if backend.describe().kind == "s3" {
             blob_backend::probe(
@@ -331,15 +330,26 @@ impl Engine {
             .map_err(backend_error)?;
         // Keep a recoverable empty index if initialization is interrupted. The
         // final CAS must not overwrite changes from a concurrent recovery.
-        let empty = f::record(4, &id, &account.index, &Index::default(), &mut OsEntropy)
-            .map_err(format_error)?;
+        let mut index = Index {
+            revision: u64::from(catalogues),
+            catalogues,
+            ..Default::default()
+        };
+        let empty = f::record(
+            if catalogues { 6 } else { 4 },
+            &id,
+            &account.index,
+            &index,
+            &mut OsEntropy,
+        )
+        .map_err(format_error)?;
         let index_tag = backend
             .put("index/namespaces", empty.into(), PutMode::IfAbsent)
             .await
             .map_err(backend_error)?;
         // Prepare independent keyrings, then publish all default namespaces once.
-        let mut index = Index::default();
         let mut keyrings = Vec::new();
+        let mut initial_keys = BTreeMap::new();
         for path in [
             "memory/preferences",
             "memory/decisions",
@@ -355,7 +365,12 @@ impl Engine {
             let nsk = Secret::new(c::random(&mut OsEntropy).map_err(crypto_error)?);
             let bytes =
                 f::keyring(account, &id, &ns, &nsk, &mut OsEntropy).map_err(format_error)?;
-            engine.remember_creation(&ns, &f::nsk_mac(account, &id, &ns, &nsk))?;
+            let mac = f::nsk_mac(account, &id, &ns, &nsk);
+            if catalogues {
+                initial_keys.insert(ns, mac);
+            } else {
+                engine.remember_creation(&ns, &mac)?;
+            }
             keyrings.push((format!("ns/{}/keyring", c::b32(&ns)), bytes));
             index.namespaces.insert(
                 path.into(),
@@ -366,10 +381,15 @@ impl Engine {
                         default_ttl: (path == "temporary").then(|| "7d".into()),
                         ..Default::default()
                     },
-                    nsk_mac: Some(f::nsk_mac(account, &id, &ns, &nsk)),
+                    nsk_mac: Some(mac),
                     catalogue: None,
                 },
             );
+        }
+        if catalogues {
+            // Persist creator receipts together before publishing any keyring.
+            // An interrupted setup can still identify its own uploads.
+            engine.remember_initial_keys(&initial_keys, false)?;
         }
         stream::iter(keyrings)
             .map(|(key, bytes)| {
@@ -384,16 +404,52 @@ impl Engine {
             .buffer_unordered(8)
             .try_collect::<Vec<_>>()
             .await?;
-        let bytes =
-            f::record(4, &id, &account.index, &index, &mut OsEntropy).map_err(format_error)?;
-        backend
-            .put(
-                "index/namespaces",
-                bytes.into(),
-                PutMode::IfMatch(index_tag),
-            )
-            .await
-            .map_err(backend_error)?;
+        if catalogues {
+            // Fresh namespaces are empty: create their roots directly rather
+            // than publishing a legacy index and scanning it for migration.
+            let roots = stream::iter(index.namespaces.clone())
+                .map(|(path, entry)| {
+                    let engine = &engine;
+                    async move {
+                        let root = engine
+                            .create_catalogue(
+                                &engine.account.ns_id(&path),
+                                entry.config.clone(),
+                                BTreeMap::new(),
+                            )
+                            .await?;
+                        Ok::<_, Error>((path, root))
+                    }
+                })
+                .buffer_unordered(8)
+                .try_collect::<Vec<_>>()
+                .await?;
+            for (path, root) in roots {
+                index
+                    .namespaces
+                    .get_mut(&path)
+                    .ok_or_else(Error::internal)?
+                    .catalogue = Some(root);
+            }
+            // Pin only successfully uploaded keys. A failed upload must still
+            // permit recovery to create a new key at an unused address.
+            engine.remember_initial_keys(&initial_keys, true)?;
+            engine
+                .put_index(&mut index, index_tag)
+                .await
+                .map_err(backend_error)?;
+        } else {
+            let bytes =
+                f::record(4, &id, &account.index, &index, &mut OsEntropy).map_err(format_error)?;
+            backend
+                .put(
+                    "index/namespaces",
+                    bytes.into(),
+                    PutMode::IfMatch(index_tag),
+                )
+                .await
+                .map_err(backend_error)?;
+        }
         engine.set_trusted()?;
         Ok(engine)
     }
@@ -651,6 +707,42 @@ impl Engine {
             .lock()
             .map_err(|_| Error::internal())?
             .insert(*ns, *mac);
+        Ok(())
+    }
+    fn remember_initial_keys(&self, keys: &BTreeMap<[u8; 16], [u8; 32]>, pin: bool) -> Result<()> {
+        let mut db = self.db.lock().map_err(|_| Error::internal())?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| Error::internal())?;
+        for (ns, mac) in keys {
+            let known = tx.query_row(
+                "SELECT mac FROM ns_pins WHERE locker=? AND ns=?",
+                params![self.locker_id, ns],
+                |r| r.get::<_, Vec<u8>>(0),
+            );
+            match known {
+                Ok(known) if !c::ct_eq(&known, mac) => return Err(Error::integrity()),
+                Ok(_) | Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                Err(_) => return Err(Error::internal()),
+            }
+            tx.execute(
+                if pin {
+                    "INSERT OR IGNORE INTO ns_pins(locker,ns,mac) VALUES (?,?,?)"
+                } else {
+                    "INSERT OR IGNORE INTO ns_creations(locker,ns,mac) VALUES (?,?,?)"
+                },
+                params![self.locker_id, ns, mac],
+            )
+            .map_err(|_| Error::internal())?;
+        }
+        tx.commit().map_err(|_| Error::internal())?;
+        drop(db);
+        if pin {
+            self.pinned
+                .lock()
+                .map_err(|_| Error::internal())?
+                .extend(keys);
+        }
         Ok(())
     }
     fn remember_creation(&self, ns: &[u8; 16], mac: &[u8; 32]) -> Result<()> {
