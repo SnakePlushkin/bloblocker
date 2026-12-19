@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import os
+import re
 from pathlib import Path
 import select
 import signal
@@ -82,6 +83,18 @@ case "$1" in
     if [ "${BLOB_TEST_CONNECT_FAIL:-}" = "$2" ]; then
       printf '{"configured":false,"token":"DO_NOT_ECHO"}\\n'
     else printf '{"configured":true}\\n'; fi ;;
+  put)
+    [ "${BLOB_TEST_NOTE_FAIL:-}" != write ] || exit 1
+    [ "$4" = --if-version ] && [ "$5" = 0 ]
+    target="$BLOB_HOME/notes/$2"
+    [ ! -e "$target" ]
+    mkdir -p "$(dirname "$target")"
+    cp "$3" "$target" ;;
+  get)
+    [ "${BLOB_TEST_NOTE_FAIL:-}" != read ] || exit 1
+    [ "$3" = --version ] && [ "$4" = 1 ]
+    if [ "${BLOB_TEST_NOTE_FAIL:-}" = mismatch ]; then printf wrong;
+    else cat "$BLOB_HOME/notes/$2"; fi ;;
   *) exit 2 ;;
 esac
 '''
@@ -214,7 +227,13 @@ esac
             self.assertIn(f'connect {client} --skill', calls)
         self.assertIn('connect claude-desktop', calls)
         self.assertIn('connect cursor', calls)
-        self.assertIn('Ready. Restart', output)
+        self.assertIn('Locker check passed', output)
+        self.assertIn('Next: see it work in Claude Desktop', output)
+        note = re.search(r'name "(hello-[A-Za-z0-9]+\.txt)"', output).group(1)
+        stored = (self.root / 'locker/notes/getting-started' / note).read_text()
+        self.assertIn(stored.strip(), output)
+        self.assertIn('blob_get', output)
+        self.assertIn('Approve the Blob tool call', output)
 
     def test_existing_locker_is_not_initialized_again(self):
         self.guided_binary()
@@ -235,8 +254,55 @@ esac
         status, output = self.terminal([], '--client', 'claude-code')
         self.assertNotEqual(status, 0)
         self.assertNotIn('DO_NOT_ECHO', output)
-        self.assertNotIn('Ready. Restart', output)
+        self.assertNotIn('Next: see it work', output)
+        self.assertNotIn('Locker check passed', output)
         self.assertTrue(config.exists())
+
+    def test_locker_check_failures_show_diagnostics_without_success(self):
+        self.guided_binary()
+        config = self.root / 'locker/config.toml'
+        config.parent.mkdir()
+        config.write_text('existing locker\n')
+        for failure in ('write', 'read', 'mismatch'):
+            with self.subTest(failure=failure):
+                self.env['BLOB_TEST_NOTE_FAIL'] = failure
+                status, output = self.terminal([], '--client', 'cursor')
+                self.assertNotEqual(status, 0, output)
+                self.assertIn('The locker check did not pass', output)
+                self.assertIn('doctor', output)
+                self.assertIn(str(self.root / 'locker'), output)
+                self.assertNotIn('Locker check passed', output)
+                self.assertNotIn('Next: see it work', output)
+
+    def test_partial_connection_guides_only_the_working_app(self):
+        self.guided_binary()
+        config = self.root / 'locker/config.toml'
+        config.parent.mkdir()
+        config.write_text('existing locker\n')
+        self.env['BLOB_TEST_CONNECT_FAIL'] = 'claude-code'
+        status, output = self.terminal([('Choose numbers', '2 5')])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn('Next: see it work in Cursor', output)
+        self.assertNotIn('Next: see it work in Claude Code', output)
+        self.assertNotIn('DO_NOT_ECHO', output)
+
+    def test_repeat_setup_preserves_prior_notes_and_uses_selected_app(self):
+        self.guided_binary()
+        config = self.root / 'locker/config.toml'
+        config.parent.mkdir()
+        config.write_text('existing locker\n')
+        notes = self.root / 'locker/notes/getting-started'
+        previous = {}
+        for client, title in [('claude-code', 'Claude Code'), ('codex', 'Codex'),
+                              ('opencode', 'OpenCode'), ('cursor', 'Cursor')]:
+            status, output = self.terminal([], '--client', client)
+            self.assertEqual(status, 0, output)
+            self.assertIn(f'Next: see it work in {title}', output)
+            for name, content in previous.items():
+                self.assertEqual((notes / name).read_bytes(), content)
+            current = {p.name: p.read_bytes() for p in notes.iterdir()}
+            self.assertEqual(len(current), len(previous) + 1)
+            previous = current
 
     def test_bootstrap_verifier_is_pinned_before_execution(self):
         bootstrap = self.fixture.assets / 'cosign-bootstrap'

@@ -169,6 +169,9 @@ h3 { font-weight: 800; }
 .setup-steps strong { display: block; font-size: 17px; }
 .setup-steps p { color: var(--muted); font-size: 15px; line-height: 1.6; margin: 5px 0 0; }
 
+.first-use-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.first-use-help { margin: 22px 0 0; color: var(--muted); font-size: 15px; }
+.first-use-help a { color: var(--accent-text); }
 .faq { display: grid; grid-template-columns: .8fr 1.2fr; gap: 80px; }
 .faq .eyebrow { margin-bottom: 16px; }
 .faq > div > p:last-child { color: var(--muted); font-size: 17px; margin-top: 22px; }
@@ -253,6 +256,7 @@ section.closer { padding-block: 90px 80px; }
   .locker-tag { right: 26px; top: 29px; font-size: 11px; }
   .start-grid, .faq { grid-template-columns: 1fr; gap: 32px; }
   .setup-stamp { display: none; }
+  .first-use-grid { grid-template-columns: 1fr; }
   .faq > div > p:last-child { display: none; }
   section.closer { padding-block: 65px; }
   .closer-inner { padding: 34px 26px; display: block; }

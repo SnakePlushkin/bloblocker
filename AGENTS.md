@@ -1,0 +1,31 @@
+# Working on Blob
+
+Blob is a Rust CLI, local daemon and MCP server, with a Python SDK and a static
+website. To **use** Blob in another project, see [the Blob skill](skills/blob/SKILL.md).
+This file guides changes to this repository.
+
+## Layout
+
+- `crates/`: CLI, daemon, MCP, storage and encryption implementation.
+- `python/`: SDK and tests. `demo/`: CLI/MCP acceptance checks.
+- `scripts/install-github-release.sh`: installer source, published as `/install.sh`.
+- `site/`: website source; build with `scripts/build-site.py` and validate with
+  `scripts/check-site.py`. Build into a fresh temporary directory, not `site/`.
+- `spec/`: protocols and verification records. `formal/`: models and their evidence.
+
+## Changes and checks
+
+- Keep changes focused and docs/release notes short. Do not publish credentials,
+  recovery phrases, private endpoints or personal machine paths.
+- Preserve existing lockers and client settings. Back up configuration changes;
+  never bypass release signature verification to make installation succeed.
+- Keep local resource use low: use `CARGO_BUILD_JOBS=1` and run the relevant crate
+  tests for Rust changes. CI runs the full suite.
+- For installer changes, run `shellcheck scripts/install-github-release.sh`,
+  `python3 scripts/test-signed-release.py` and `python3 scripts/test-setup.py`.
+  The Installer workflow checks published binaries on Intel/ARM macOS and Linux.
+- For website changes, build and check the generated site, then inspect the
+  changed layout on desktop and mobile. Keep the hosted installer identical to
+  its tested source.
+- When changing behavior covered by `formal/`, recheck the relevant model and
+  update its `VERIFY.md` evidence. State exactly which checks ran.

@@ -1,0 +1,22 @@
+# blob.locker
+
+> Open-source encrypted files and task checkpoints shared across AI agents and sessions.
+
+The macOS/Linux client connects apps through MCP. Content is encrypted locally
+and stored in a local folder or S3-compatible storage. Agents explicitly save
+and retrieve state; Blob does not collect conversations automatically.
+
+## Getting started
+
+- [Quickstart](https://raw.githubusercontent.com/tarnover/bloblocker/main/QUICKSTART.md): Install, connect apps, save a first note and read it in another session.
+- [Blob skill](https://raw.githubusercontent.com/tarnover/bloblocker/main/skills/blob/SKILL.md): Agent instructions for saving, checkpointing and resuming work.
+
+## Reference
+
+- [MCP tools](https://raw.githubusercontent.com/tarnover/bloblocker/main/spec/MCP.md): The five tools and their input/output contracts.
+- [Storage](https://raw.githubusercontent.com/tarnover/bloblocker/main/spec/STORAGE.md): Supported providers, setup and recovery.
+- [Security](https://raw.githubusercontent.com/tarnover/bloblocker/main/SECURITY.md): Trust boundaries and private reporting.
+
+## Contributing
+
+- [Repository guide](https://raw.githubusercontent.com/tarnover/bloblocker/main/AGENTS.md): Instructions for agents changing Blob's code, tests or website.

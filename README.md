@@ -44,7 +44,8 @@ Choose your apps, save the recovery phrase, then restart the apps. Setup install
 the signed release, configures your terminal path and connects your clients.
 Supports Claude Desktop, Claude Code, Codex, OpenCode and Cursor.
 
-Ask one agent to save a task checkpoint, then another to resume it.
+Try the [first-note walkthrough](https://blob.locker/#first-use) to see a note
+carry over to another chat or agent.
 The [quickstart](QUICKSTART.md) includes installation, source builds and a handoff
 example. Blob saves explicit task state, not conversations.
 
@@ -80,7 +81,7 @@ state = locker.resume('review')
 
 | Topic | Guide |
 |---|---|
-| Setup and handoffs | [Quickstart](QUICKSTART.md) · [Demo](demo/demo.md) |
+| Setup and handoffs | [Quickstart](QUICKSTART.md) · [Demo](demo/demo.md) · [Agent skill](skills/blob/SKILL.md) |
 | Storage | [Providers and recovery](spec/STORAGE.md) |
 | Reference | [MCP](spec/MCP.md) · [Storage format](spec/FORMAT.md) · [Design](DECISIONS.md) |
 | Validation | [Verification](spec/VERIFICATION.md) · [Benchmarks](spec/PERFORMANCE.md) |
@@ -88,7 +89,8 @@ state = locker.resume('review')
 
 ## Contributing
 
-Include reproduction steps for bugs and run checks relevant to your change:
+See [AGENTS.md](AGENTS.md) for repository guidance. Include reproduction steps
+for bugs and run checks relevant to your change:
 
 ```sh
 cargo fmt --all --check

@@ -11,7 +11,27 @@ curl -fsSL https://blob.locker/install.sh | sh
 Choose your apps, save the recovery phrase and complete the word checks. Then
 restart the apps. Setup verifies the release, configures your terminal path,
 creates a local locker if needed and connects your clients. Existing lockers
-are kept. Open a new terminal to use `blob`.
+are kept. Setup saves and reads a small test note, then shows a prompt for your
+connected app and the exact result to expect. Open a new terminal to use `blob`.
+
+## See it work
+
+Fully restart a connected app and open a new chat. Paste this into the app:
+
+> Use Blob to save "Hello from Blob" as first-note.txt in the getting-started
+> namespace, then read it back.
+
+Approve Blob’s tool calls if asked. You should see a save and a read, then
+**Hello from Blob**. In a fresh chat or another connected app, paste:
+
+> Use Blob to read first-note.txt from the getting-started namespace.
+> Show me its contents.
+
+The same text confirms the note carried over. If Blob tools are missing, fully
+quit and reopen the app (Cmd+Q for Claude Desktop on Mac). If it still fails,
+run `blob doctor` in a new terminal. Keep your recovery phrase out of chats.
+
+## Install options
 
 For installation only, use `sh -s -- --no-setup` at the end of the command.
 Add `--no-modify-path` to leave shell files unchanged, or `--prefix PATH` to

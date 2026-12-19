@@ -11,6 +11,7 @@
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#8f2bff">
   {{CANONICAL}}
+  <link rel="describedby" type="text/markdown" href="{{BASE_PATH}}llms.txt">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="blob.locker">
   <meta property="og:locale" content="en_US">
@@ -172,6 +173,7 @@
       <div class="start-grid">
         <div class="setup-notes">
           <h3>From setup to handoff.</h3>
+          <p>Already installed? <a class="text-link" href="#first-use">See it work →</a></p>
           <p>Choose Claude Desktop, Claude Code, Codex, OpenCode or Cursor. Connect one app or several.</p>
           <p>Works on Apple Silicon and Intel Macs, plus Linux. No Git, Rust or administrator access needed.</p>
           <p><a class="text-link" href="{{REPO_URL}}/releases/tag/v0.1.0-rc.1" target="_blank" rel="noopener noreferrer">Download v0.1.0-rc.1</a></p>
@@ -183,11 +185,20 @@
           <ol class="setup-steps">
             <li><div><strong>Choose your apps</strong><p>Select the apps you use. Setup handles their connection settings.</p></div></li>
             <li><div><strong>Save your recovery phrase</strong><p>Keep it private and complete the word checks. Recovery needs the phrase and your stored data.</p></div></li>
-            <li><div><strong>Restart your apps. Try a handoff.</strong><p>Ask one agent to save a note in Blob, then another to read it.</p></div></li>
+            <li><div><strong>See your first note</strong><p>Setup checks your locker and gives you a prompt to paste into your app. <a href="#first-use">Try the walkthrough.</a></p></div></li>
           </ol>
         </div>
       </div>
       <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="first-use" class="first-use wrap" aria-labelledby="first-use-title">
+      <div class="section-head"><div><p class="eyebrow">ALREADY INSTALLED?</p><h2 id="first-use-title">See it work.<br>Then take it with you.</h2></div><p>Restart a connected app and open a new chat. Paste the first prompt into your app and approve Blob’s tool calls when asked.</p></div>
+      <div class="first-use-grid">
+        <div class="command-block"><div class="command-heading"><h3>1. Save your first note</h3><button class="copy" type="button" data-copy-target="first-save-prompt" aria-label="Copy first note prompt">Copy</button></div><pre><code id="first-save-prompt">Use Blob to save "Hello from Blob" as first-note.txt in the getting-started namespace, then read it back.</code></pre><p class="command-note">You should see Blob save and read the note, then return <strong>Hello from Blob</strong>.</p></div>
+        <div class="command-block"><div class="command-heading"><h3>2. Start a new chat</h3><button class="copy" type="button" data-copy-target="first-read-prompt" aria-label="Copy read note prompt">Copy</button></div><pre><code id="first-read-prompt">Use Blob to read first-note.txt from the getting-started namespace. Show me its contents.</code></pre><p class="command-note">Use a fresh chat or another connected app. Seeing <strong>Hello from Blob</strong> again confirms the note carried over.</p></div>
+      </div>
+      <p class="first-use-help">No Blob tools? Fully quit and reopen the app. If it still fails, open a new terminal and run <code>blob doctor</code>. <a href="{{DOCS_BASE}}/QUICKSTART.md#see-it-work" target="_blank" rel="noopener noreferrer">Setup help</a></p>
     </section>
 
     <section id="faq" class="faq wrap" aria-labelledby="faq-title">

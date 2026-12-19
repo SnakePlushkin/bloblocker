@@ -89,6 +89,49 @@ configure_path() {
   profile_stage=
   say 'Terminal path configured. Open a new terminal to use blob.'
 }
+first_use() {
+  # A distinct, create-only note keeps repeat setup from changing existing data.
+  note_file=$(mktemp "$work/hello-XXXXXX")
+  note_name="${note_file##*/}.txt"
+  check_code=${note_file##*-}
+  printf 'Hello from Blob! Check code: %s\n' "$check_code" > "$note_file"
+  diagnostic="$(quote_shell "$blob") doctor"
+  if [ "${BLOB_HOME+x}" = x ]; then diagnostic="BLOB_HOME=$(quote_shell "$BLOB_HOME") $diagnostic"; fi
+  say 'Checking your locker with a test note…'
+  if "$blob" put "getting-started/$note_name" "$note_file" --if-version 0 --content-type text/plain --tag setup >/dev/null &&
+     "$blob" get "getting-started/$note_name" --version 1 > "$work/readback.txt" &&
+     cmp -s "$note_file" "$work/readback.txt"; then
+    say 'Locker check passed: saved and read the test note.'
+  else
+    say 'The locker check did not pass. Diagnose it with:'
+    say "  $diagnostic"
+    say 'Help: https://blob.locker/#first-use'
+    return 1
+  fi
+  primary_client=${connected_clients# }
+  primary_client=${primary_client%% *}
+  case "$primary_client" in
+    claude-desktop) app='Claude Desktop' ;;
+    claude-code) app='Claude Code' ;;
+    codex) app='Codex' ;;
+    opencode) app='OpenCode' ;;
+    cursor) app='Cursor' ;;
+  esac
+  printf '\nNext: see it work in %s\n' "$app"
+  if [ "$primary_client" = claude-desktop ] && [ "$system" = Darwin ]; then
+    say '1. Quit Claude Desktop with Cmd+Q, reopen it, and start a new chat.'
+  else
+    say "1. Restart $app and start a new chat or session."
+  fi
+  say '2. Paste this into the app (not Terminal):'
+  say "   Use Blob's blob_get tool to read namespace \"getting-started\","
+  say "   name \"$note_name\", and show its contents."
+  say '3. Approve the Blob tool call if prompted. You should see:'
+  printf '   Hello from Blob! Check code: %s\n' "$check_code"
+  printf '\nRepeat the prompt in another connected app or a fresh chat to see it carry over.\n'
+  say "Trouble? Fully restart the app, then run: $diagnostic"
+  say 'Walkthrough: https://blob.locker/#first-use'
+}
 connect_apps() {
   [ "$setup" != no ] || return 0
   if ( : </dev/tty ) 2>/dev/null; then
@@ -120,17 +163,19 @@ connect_apps() {
     "$blob" init <&3 >&3 2>&3 || fail 'Locker setup did not finish. Run setup again when ready.'
   fi
   connection_failed=no
+  connected_clients=
   for client in $clients; do
     case "$client" in claude-code|codex|opencode) set -- "$client" --skill ;; *) set -- "$client" ;; esac
     if "$blob" connect "$@" <&3 >"$work/connection.json" 2>&3 && grep -Eq '"configured"[[:space:]]*:[[:space:]]*true' "$work/connection.json"; then
+      connected_clients="$connected_clients $client"
       say "Connected $client."
     else
       say "Could not connect $client. Check that the app is installed, then run: blob connect $client"
       connection_failed=yes
     fi
   done
+  if [ -n "$connected_clients" ]; then first_use; fi
   [ "$connection_failed" = no ] || fail 'Some apps could not be connected; the locker was kept.'
-  printf '\nReady. Restart the apps you connected, then ask:\n  "Use Blob to save a note and resume it in another session."\n'
 }
 main() {
   version=v0.1.0-rc.1
@@ -177,7 +222,7 @@ main() {
     aarch64|arm64) arch=aarch64; cosign_arch=arm64 ;;
     *) fail 'Supported architectures: Apple Silicon/ARM64 and Intel/x86_64.' ;;
   esac
-  for tool in curl tar awk sed grep mktemp chmod install; do
+  for tool in curl tar awk sed grep mktemp chmod install cmp; do
     command -v "$tool" >/dev/null 2>&1 || fail "Missing required system tool: $tool"
   done
   command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || fail 'Missing SHA-256 utility (sha256sum or shasum).'
