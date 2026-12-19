@@ -252,6 +252,7 @@ struct NsKeys {
 }
 type HeadCache = HashMap<String, (ETag, Head)>;
 type ObservationLocks = HashMap<([u8; 16], [u8; 10]), Weak<tokio::sync::Mutex<()>>>;
+type NamespaceWriteLocks = HashMap<[u8; 16], Weak<tokio::sync::Mutex<()>>>;
 pub type StatResult = Result<(String, Head)>;
 pub struct Engine {
     pub backend: Arc<dyn Backend>,
@@ -261,6 +262,7 @@ pub struct Engine {
     db: Mutex<Connection>,
     heads: Mutex<HeadCache>,
     observations: Mutex<ObservationLocks>,
+    namespace_writes: Mutex<NamespaceWriteLocks>,
     /// Namespaces whose authenticated key this process already compared
     /// against the device's local pin.
     pinned: Mutex<BTreeMap<[u8; 16], [u8; 32]>>,
@@ -433,6 +435,7 @@ impl Engine {
             db: Mutex::new(db),
             heads: Mutex::new(HashMap::new()),
             observations: Mutex::new(HashMap::new()),
+            namespace_writes: Mutex::new(HashMap::new()),
             pinned: Mutex::new(BTreeMap::new()),
         })
     }
@@ -892,6 +895,22 @@ impl Engine {
         self.db.lock().map_err(|_|Error::internal())?.execute("INSERT INTO seen(locker,ns,obj,version) VALUES (?,?,?,?) ON CONFLICT(locker,ns,obj) DO UPDATE SET version=MAX(version,excluded.version)",params![self.locker_id,ns,obj,version as i64]).map_err(|_|Error::internal())?;
         Ok(())
     }
+    fn namespace_writer(&self, ns: &[u8; 16]) -> Result<Arc<tokio::sync::Mutex<()>>> {
+        let mut locks = self
+            .namespace_writes
+            .lock()
+            .map_err(|_| Error::internal())?;
+        if let Some(lock) = locks.get(ns).and_then(Weak::upgrade) {
+            return Ok(lock);
+        }
+        // Waiting callers own an Arc; prune only namespaces with no live writer.
+        if locks.len() >= 256 {
+            locks.retain(|_, lock| lock.strong_count() > 0);
+        }
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(*ns, Arc::downgrade(&lock));
+        Ok(lock)
+    }
     fn observation(&self, ns: &[u8; 16], obj: &[u8; 10]) -> Result<Arc<tokio::sync::Mutex<()>>> {
         let mut locks = self.observations.lock().map_err(|_| Error::internal())?;
         if let Some(lock) = locks.get(&(*ns, *obj)).and_then(Weak::upgrade) {
@@ -986,6 +1005,18 @@ impl Engine {
         {
             return Err(Error::invalid("Tags or metadata exceed limits"));
         }
+        namespace_valid(ns)?;
+        // Queue local writers before reading the catalogue snapshot. Other
+        // engines, policy changes and GC still contend through the backend CAS.
+        let _writer = if self.catalogue_format() {
+            Some(
+                self.namespace_writer(&self.account.ns_id(ns))?
+                    .lock_owned()
+                    .await,
+            )
+        } else {
+            None
+        };
         let keys = self.namespace(ns, true).await?;
         if keys.catalogue.is_some() {
             return self

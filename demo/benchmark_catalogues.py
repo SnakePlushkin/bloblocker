@@ -12,11 +12,13 @@ import hashlib
 import json
 import math
 import os
+import platform
 import re
 import shutil
 from pathlib import Path
 import socket
 import statistics
+import sys
 import subprocess
 import tempfile
 import threading
@@ -54,6 +56,28 @@ def percentile(samples, fraction):
     return sorted(samples)[max(0, math.ceil(len(samples) * fraction) - 1)]
 
 
+def process_running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    status = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)],
+                            capture_output=True, text=True, timeout=5)
+    return status.returncode == 0 and bool(status.stdout.strip()) and not status.stdout.lstrip().startswith('Z')
+
+
+def daemon_memory(pid):
+    if sys.platform.startswith('linux'):
+        status = Path(f'/proc/{pid}/status').read_text().splitlines()
+        peak = int(next(line for line in status if line.startswith('VmHWM:')).split()[1])
+        return {'peak_daemon_rss_kib': peak, 'rss_measurement': 'Linux VmHWM'}
+    # ps reports current RSS in KiB on macOS, not the process high-water mark.
+    result = subprocess.run(['ps', '-o', 'rss=', '-p', str(pid)],
+                            capture_output=True, text=True, check=True, timeout=5)
+    return {'peak_daemon_rss_kib': None, 'final_daemon_rss_kib': int(result.stdout.strip()),
+            'rss_measurement': 'final resident memory; peak unavailable'}
+
+
 def stop(binary, home, env):
     pid_file = home / 'run/daemon.pid'
     if not pid_file.exists():
@@ -62,7 +86,7 @@ def stop(binary, home, env):
     subprocess.run([str(binary), 'daemon', 'stop', '--json'], env=env,
                    capture_output=True, timeout=15)
     for _ in range(200):
-        if not Path(f'/proc/{pid}').exists():
+        if not process_running(pid):
             return
         time.sleep(.05)
     raise RuntimeError('Disposable benchmark daemon did not stop')
@@ -169,10 +193,8 @@ def trial(binary, label, iteration, count, widths, operations, directory, fixtur
                 measure('resume', width, read_operations, resume)
                 print(f'{label} trial {iteration}, {count} objects, {width} clients: PASS', flush=True)
             pid = int((home / 'run/daemon.pid').read_text())
-            status = Path(f'/proc/{pid}/status').read_text().splitlines()
-            peak_kib = int(next(line for line in status if line.startswith('VmHWM:')).split()[1])
             return {'label': label, 'iteration': iteration, 'namespace_objects': count,
-                    'peak_daemon_rss_kib': peak_kib, 'measurements': measurements, 'passed': True}
+                    **daemon_memory(pid), 'measurements': measurements, 'passed': True}
         finally:
             for client in clients:
                 client.close()
@@ -202,7 +224,9 @@ def main():
             parser.error('--binary needs a unique LABEL=/path/to/blob')
         binaries[label] = Path(path).resolve(strict=True)
     os.umask(0o077)
-    report = {'backend': 'local', 'fixture_bytes': 4096, 'daemon_worker_threads': 2,
+    report = {'platform': {'system': platform.system(), 'release': platform.release(),
+                           'machine': platform.machine(), 'python': platform.python_version()},
+              'backend': 'local', 'fixture_bytes': 4096, 'daemon_worker_threads': 2,
               'transport': 'persistent authenticated daemon IPC',
               'fixture_setup': 'fresh stopped locker copied to measured filesystem; metadata reads warmed',
               'operations_per_width': args.operations, 'trials': [], 'binaries': {},
