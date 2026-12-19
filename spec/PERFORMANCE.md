@@ -1,72 +1,78 @@
 # Performance
 
-## Catalogue format 2
+## Namespace write coordination
 
-Measured 2026-12-19 against the signed rc.2 binary. Candidate product code:
-`f7f9bcd`. [Raw timings](catalogue-performance-results.json) include every sample
-and both binary hashes. These are local disk results, not cloud measurements.
+Measured 2026-12-19: `f2df4c5` before, `b58ae28` with queued local writers.
+[Raw results](catalogue-writer-performance-results.json) include every sample and
+both binary hashes. These are local disk measurements.
 
-Latency columns show pooled p50 / p95 across three trials (96 operations per
-cell); throughput is the median trial rate.
+p95 pools 96 operations across three trials; throughput is the median trial rate.
 
-| Objects | Clients | rc.2 write (ms) | Catalogue write (ms) | rc.2 / catalogue ops/s |
+| Objects | Clients | Before p95 (ms) | Queued p95 (ms) | Before / queued writes/s |
 |---:|---:|---:|---:|---:|
-| 100 | 1 | 188.7 / 1,028.6 | 266.9 / 1,286.8 | 3.82 / 2.29 |
-| 100 | 8 | 726.0 / 2,088.8 | 1,405.4 / 22,461.7 | 7.71 / 1.32 |
-| 100 | 32 | 1,951.5 / 2,696.0 | 18,961.3 / 33,430.4 | 12.15 / 1.02 |
-| 1,000 | 1 | 189.0 / 969.9 | 261.4 / 1,021.5 | 3.70 / 2.58 |
-| 1,000 | 8 | 590.5 / 1,453.5 | 2,007.3 / 25,109.7 | 10.40 / 0.97 |
-| 1,000 | 32 | 1,934.7 / 2,775.9 | 19,016.5 / 33,373.6 | 11.32 / 0.94 |
+| 100 | 1 | 1,150.8 | 1,072.2 | 2.37 / 2.42 |
+| 100 | 8 | 19,925.3 | 3,950.1 | 1.25 / 2.47 |
+| 100 | 32 | 30,610.6 | 13,639.9 | 1.03 / 2.35 |
+| 1,000 | 1 | 1,751.5 | 1,421.7 | 2.32 / 1.35 |
+| 1,000 | 8 | 28,165.7 | 17,506.8 | 0.93 / 0.86 |
+| 1,000 | 32 | 33,344.2 | 26,029.9 | 0.95 / 1.19 |
 
-| Objects | Read operation | rc.2, 1 client (ms) | Catalogue, 1 client (ms) | rc.2 / catalogue p95, 32 clients (ms) |
-|---:|---|---:|---:|---:|
-| 100 | list | 2.3 / 2.6 | 1.8 / 2.0 | 38.6 / 34.7 |
-| 100 | resume | 0.6 / 0.8 | 0.9 / 1.0 | 10.1 / 10.5 |
-| 1,000 | list | 49.1 / 51.9 | 13.1 / 15.3 | 484.7 / 274.6 |
-| 1,000 | resume | 0.6 / 0.9 | 2.1 / 2.3 | 9.6 / 34.6 |
+Peak daemon RSS: **68.8 MiB before, 76.0 MiB queued**.
 
-Peak daemon RSS was **67.8 MiB / 70.6 MiB** (rc.2 / catalogue).
+XFS results are mixed: 1,000-object throughput fell at 1 and 8 clients. One trial
+also raised pooled 32-client list p95 from 280 ms to 4,790 ms, and resume from
+33 ms to 238 ms. These regressions remain in the raw results.
 
-### Request cost and next optimization
+A separate [tmpfs comparison](catalogue-writer-tmpfs-results.json) isolates
+coordination overhead from physical disk persistence. At 1,000 objects:
 
-The [Engine call counts](catalogue-request-results.json) compare current legacy
-and catalogue paths using an in-memory backend, without HTTP, retries or daemon
-authentication. A 4 KiB update changes from **3 GET + 2 PUT** to **4 GET + 3 PUT**.
-Uploaded bytes rise from 5.4 KiB to 23.3 KiB at 100 objects, or 181.5 KiB at 1,000.
+| Clients | Before / queued writes/s | Before / queued p95 (ms) |
+|---:|---:|---:|
+| 1 | 261.94 / 267.07 | 4.6 / 4.5 |
+| 8 | 141.84 / 290.42 | 137.1 / 27.8 |
+| 32 | 92.13 / 286.99 | 333.8 / 103.8 |
 
-The shared catalogue adds write contention and rewrites metadata proportional to
-namespace size. Listing avoids backend LIST but still fetches every head, even
-when the caller requests a small page. Next: serialize writers within one daemon
-to avoid redundant CAS retries, then evaluate paged catalogues. Cross-process CAS,
-freshness checks and durable writes must remain enforced.
+Read timings stayed comparable on tmpfs. The queue reduces redundant work, but
+these measurements do not establish a general disk or cloud throughput gain.
 
-### Method and limits
+The queue prevents writers in one daemon from invalidating each other’s snapshots.
+Reads and other namespaces remain independent. Cross-device CAS, revision checks,
+GC barriers and fsync remain enforced. An uncontended update still uses
+[4 GET + 3 PUT](catalogue-request-results.json); catalogue bytes grow with namespace
+size. Batching publication and paged catalogues are the next optimization candidates.
 
-- Linux x86_64, Ryzen 9 7900X, XFS; Rust 1.100.1 release builds, Python 3.14.4.
-- Fresh disposable lockers, 100 or 1,000 distinct 4 KiB objects, two daemon worker
-  threads and persistent authenticated IPC. Binary order alternates across trials.
-- Untimed setup runs on tmpfs. The stopped locker is copied to XFS, its daemon
-  restarts and metadata reads warm up. All measured writes use normal disk fsync.
-- Each operation/client-count combination is a 32-operation burst. Writers update
-  different objects in one namespace using `if_version`; reads validate resulting
-  versions/content. Resume checks ten untouched pinned artifacts.
-- No local compiler or model checker ran alongside measurements. Short desktop
-  trials do not establish sustained throughput, cloud latency or large-file speed.
+## Method
+
+Linux x86_64, Ryzen 9 7900X, XFS; Rust 1.100.1 release builds. Fresh disposable
+lockers contain 100 or 1,000 distinct 4 KiB objects. Each trial uses two daemon
+threads, persistent authenticated IPC and 32-operation bursts at 1, 8 and 32 clients.
+Writers update different objects with `if_version`; reads verify versions/content.
+List and resume timings are included in the raw results.
+
+Untimed fixtures are built on tmpfs, stopped, copied to XFS and restarted before
+warming reads. Binary order alternates. No benchmark compiler or model checker runs
+during timing. These short desktop trials do not establish cloud or sustained throughput.
+
+## Run on macOS
+
+Use Python 3.11+ and a native release build from the repository:
 
 ```sh
+git pull --ff-only
+CARGO_BUILD_JOBS=1 cargo build --release --locked -p blob-cli
+mkdir -p /tmp/blob-benchmark
 python3 demo/benchmark_catalogues.py \
-  --binary rc2=/absolute/path/to/released/blob \
-  --binary catalogue=/absolute/path/to/current/blob \
-  --runs 3 --fixture-dir /tmp --temp-dir /path/on/tested/disk \
-  --output /tmp/catalogue-results.json
-CARGO_BUILD_JOBS=1 cargo run --locked -p blob-core --example catalogue_requests
+  --binary current="$PWD/target/release/blob" \
+  --runs 3 --temp-dir /tmp/blob-benchmark \
+  --output /tmp/blob-performance.json
 ```
 
-## Earlier cloud measurements (legacy format)
+This uses disposable lockers. macOS reports final RSS; Linux reports peak RSS.
+On Linux, choose `--temp-dir` on the disk being measured (`/tmp` is often RAM).
+For a before/after comparison, pass two `--binary LABEL=/path/to/blob` arguments.
 
-The measurements below predate catalogue format 2 and use a different workload.
-They are retained as historical results; they do not describe the new format.
+## Earlier measurements
 
-[AWS/R2 artifact timings](performance-results.json) and
-[DigitalOcean/Vultr timings](provider-performance-results.json) retain the earlier
-samples. Their harness is [benchmark_artifacts.py](../demo/benchmark_artifacts.py).
+[Catalogue vs rc.2](catalogue-performance-results.json),
+[AWS/R2](performance-results.json) and [DigitalOcean/Vultr](provider-performance-results.json).
+The cloud results predate catalogue format 2 and use a different workload.
