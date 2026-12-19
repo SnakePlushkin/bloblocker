@@ -1,9 +1,8 @@
-# blob.locker storage format v1
+# blob.locker storage format
 
 New lockers use **catalogue format 2**. It retains the suite and payload encoding
 below; a kind-6 index is the activation gate. Older clients reject it. Kind-4
 indexes and mutable legacy heads remain readable for explicit migration.
-
 
 ## Crypto suite
 
@@ -74,7 +73,7 @@ Backend keys use `b32`. User-facing IDs are `blb_` + `b32(obj_id)`.
 
 All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, via `ciborium` with sorted map keys).
 
-### Backend key layout
+### Legacy backend key layout
 
 ```
 <root>/locker.json                                   plaintext JSON, no secrets
@@ -84,7 +83,9 @@ All integers are big-endian. All CBOR is deterministic (RFC 8949 section 4.2, vi
 <root>/ns/<b32 ns_id>/o/<b32 obj_id>/<ver20>-<r8>    kind 1, immutable version file
 ```
 
-`<ver20>` is the version zero-padded to 20 digits. `<r8>` is 8 random lowercase hex chars so concurrent writers never collide on a file name; the head decides which file is canonical (see [conditional writes](#conditional-writes)).
+`<ver20>` is the version zero-padded to 20 digits. `<r8>` is an 8-character
+random lowercase hex suffix; put-if-absent rejects filename reuse. The head
+selects the canonical file (see [legacy conditional writes](#legacy-conditional-writes)).
 
 ### Common envelope prefix (12 bytes)
 

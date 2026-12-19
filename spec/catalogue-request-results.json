@@ -1,0 +1,109 @@
+{
+  "backend": "memory",
+  "concurrency": 1,
+  "fixture_bytes": 4096,
+  "passed": true,
+  "results": [
+    {
+      "format": "legacy",
+      "list": {
+        "downloaded_bytes": 73787,
+        "get": 101,
+        "list": 1,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "namespace_objects": 100,
+      "read": {
+        "downloaded_bytes": 8560,
+        "get": 4,
+        "list": 0,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "update": {
+        "downloaded_bytes": 3733,
+        "get": 3,
+        "list": 0,
+        "put": 2,
+        "uploaded_bytes": 5540
+      }
+    },
+    {
+      "format": "catalogue",
+      "list": {
+        "downloaded_bytes": 98571,
+        "get": 103,
+        "list": 0,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "namespace_objects": 100,
+      "read": {
+        "downloaded_bytes": 27579,
+        "get": 5,
+        "list": 0,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "update": {
+        "downloaded_bytes": 22725,
+        "get": 4,
+        "list": 0,
+        "put": 3,
+        "uploaded_bytes": 23835
+      }
+    },
+    {
+      "format": "legacy",
+      "list": {
+        "downloaded_bytes": 719087,
+        "get": 1001,
+        "list": 5,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "namespace_objects": 1000,
+      "read": {
+        "downloaded_bytes": 8560,
+        "get": 4,
+        "list": 0,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "update": {
+        "downloaded_bytes": 3733,
+        "get": 3,
+        "list": 0,
+        "put": 2,
+        "uploaded_bytes": 5540
+      }
+    },
+    {
+      "format": "catalogue",
+      "list": {
+        "downloaded_bytes": 949111,
+        "get": 1003,
+        "list": 0,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "namespace_objects": 1000,
+      "read": {
+        "downloaded_bytes": 189619,
+        "get": 5,
+        "list": 0,
+        "put": 0,
+        "uploaded_bytes": 0
+      },
+      "update": {
+        "downloaded_bytes": 184768,
+        "get": 4,
+        "list": 0,
+        "put": 3,
+        "uploaded_bytes": 185875
+      }
+    }
+  ],
+  "scope": "Engine calls, excluding daemon authentication, network retries and HTTP overhead"
+}
