@@ -5,6 +5,13 @@ Blob artwork, self-hosted Outfit and JetBrains Mono fonts,
 and plain HTML, CSS and JavaScript. Font licenses are included in `fonts/`.
 There are no npm dependencies, analytics, remote font requests or signup backend.
 
+Provider marks in `images/providers/` come from
+[DigitalOcean's logo suite](https://www.digitalocean.com/press/brand) and the
+[Vultr documentation header](https://docs.vultr.com/). The Vultr SVG includes its
+original header colors as embedded styles. These marks identify compatible
+services; they remain their owners' trademarks and are not covered by this
+repository's Apache-2.0 license.
+
 ## Preview
 
 From the repository root:

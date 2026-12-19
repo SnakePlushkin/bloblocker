@@ -4,7 +4,8 @@
 Each binary/trial gets a disposable locker. Fixture writes run through eight
 persistent daemon IPC connections outside measured MCP calls. BLOB_TEST_S3_BUCKET and
 AWS_ENDPOINT_URL select a caller-owned disposable cloud bucket; the caller must
-delete the remote objects afterward. Results contain only hashes and timings.
+delete the remote objects afterward. BLOB_TEST_S3_PREFIX optionally groups all
+trial prefixes beneath a caller-selected parent. Results contain only hashes and timings.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +40,12 @@ def trial(binary, label, iteration, counts):
             result = subprocess.run([str(binary), *args, '--json'], env=custom_env or env,
                                     capture_output=True, text=True, timeout=60)
             if result.returncode:
-                raise RuntimeError('CLI operation failed')
+                code = 'cli_operation_failed'
+                try:
+                    code = json.loads(result.stdout).get('error', {}).get('code', code)
+                except (ValueError, AttributeError):
+                    pass
+                raise RuntimeError({'error': {'code': code}})
             return json.loads(result.stdout)
 
         def measure(name, operation):
@@ -52,8 +58,10 @@ def trial(binary, label, iteration, counts):
 
         backend = []
         if os.environ.get('BLOB_TEST_S3_BUCKET'):
+            parent = os.environ.get('BLOB_TEST_S3_PREFIX', '').strip('/')
+            prefix = (parent+'/' if parent else '')+'batch-'+uuid.uuid4().hex
             backend = ['--backend', 's3', '--bucket', os.environ['BLOB_TEST_S3_BUCKET'],
-                       '--endpoint', os.environ['AWS_ENDPOINT_URL'], '--prefix', 'batch-'+uuid.uuid4().hex]
+                       '--endpoint', os.environ['AWS_ENDPOINT_URL'], '--prefix', prefix]
         try:
             phase = 'initialization'
             initialized = cli('init', '--yes', '--insecure-file-key', *backend)
@@ -118,8 +126,10 @@ def trial(binary, label, iteration, counts):
             recovered = {**env, 'BLOB_HOME':str(root/'recovered')}
             homes.append(recovered)
             recover_backend = backend or ['--path',str(root/'home/store')]
+            phase = 'recovery initialization'
             cli('init','--recover','--phrase-file',str(phrase),'--yes','--insecure-file-key',
                 *recover_backend,custom_env=recovered)
+            phase = 'recovered pinned read'
             assert cli('get',fixtures[0]['uri']+'@1',custom_env=recovered)['content'] == content
             return {'label':label, 'iteration':iteration, 'seconds':timings, 'passed':True}
         except Exception as error:

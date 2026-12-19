@@ -496,10 +496,11 @@ mod tests {
     #[ignore = "requires BLOB_TEST_S3_BUCKET and AWS credentials"]
     async fn s3() {
         let bucket = std::env::var("BLOB_TEST_S3_BUCKET").unwrap();
+        let prefix = std::env::var("BLOB_TEST_S3_PREFIX").unwrap_or("conformance".into());
         conformance(Arc::new(
             S3::new(
                 &bucket,
-                "conformance",
+                &prefix,
                 std::env::var("AWS_ENDPOINT_URL").ok().as_deref(),
                 None,
             )

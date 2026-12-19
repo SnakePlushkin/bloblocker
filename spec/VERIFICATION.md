@@ -1,6 +1,6 @@
 # Verification
 
-Updated 2026-12-18. CI runtime checks cover `773c709`, local macOS Keychain
+Updated 2026-12-19 UTC. CI runtime checks cover `bb70283`, local macOS Keychain
 checks cover `f7a5486`, and signed native artifacts cover `fb7efd5`.
 Blob is prerelease software. No public release, crates.io package
 or PyPI package has been published, and the cryptographic implementation has not
@@ -8,8 +8,8 @@ had an independent audit.
 
 ## Runtime checks
 
-[CI run 50399229999](https://github.com/tarnover/bloblocker/actions/runs/50399229999)
-passes on Linux and macOS at `773c709`.
+[CI run 50414688918](https://github.com/tarnover/bloblocker/actions/runs/50414688918)
+passes on Linux and macOS at `bb70283`.
 
 | Check | Result |
 |---|---|
@@ -20,6 +20,7 @@ passes on Linux and macOS at `773c709`.
 | Local and memory backends | Conformance, cross-process conditional writes and concurrent version writes pass |
 | MinIO and RustFS | Conformance and CLI/MCP acceptance pass |
 | AWS S3 and Cloudflare R2 | Live optimized CLI/MCP/recovery acceptance passes; initialization takes 4.06 s and 4.43 s respectively |
+| DigitalOcean Spaces and Vultr Object Storage | Live backend conformance and CLI/MCP/recovery acceptance pass at `bb70283`; initialization takes 3.32 s and 3.91 s respectively |
 | Linux keyring | Native Secret Service initialization, restart and decryption pass without a plaintext key file |
 | macOS Keychain | Native initialization, restart, phrase recovery into a fresh home and test entry cleanup pass on Apple Silicon |
 | MCP Inspector | Lists all five tools and completes put/get |
@@ -32,11 +33,19 @@ reclamation, concurrent SQLite writers, mixed-permission batches, missing pinned
 versions, fragmented IPC and revocation during incomplete messages. Acceptance
 checks stored bytes and captured logs for plaintext canaries and token leakage.
 
-The [performance report](PERFORMANCE.md) retains all 18 latest benchmark trials,
-binary hashes and reproduction commands. Both live provider runs removed their
-test objects and disposable buckets. Earlier live S3 conformance passed at
+The [performance report](PERFORMANCE.md) retains the original 18 paired benchmark
+trials, six additional DigitalOcean/Vultr trials, an earlier incomplete
+DigitalOcean attempt, binary hashes and reproduction commands. The AWS/R2 runs
+removed their test objects and disposable buckets. Earlier live S3 conformance passed at
 `481caa4` for AWS and `ebfe5b8` for R2; the S3 backend is unchanged by the runtime
 optimizations.
+
+DigitalOcean Spaces and Vultr checks on 2026-12-19 UTC used a current debug build
+and isolated prefixes in existing buckets. Both passed conditional creation, stale
+replacement rejection, ranges, 1,001-object pagination, 800 concurrent updates,
+and full CLI/MCP/recovery acceptance. All temporary objects were removed.
+Google Cloud Storage failed the required write-precondition checks; Blob refused
+initialization. Its temporary objects were also removed. See [storage support](STORAGE.md).
 
 ## Local macOS Keychain check
 

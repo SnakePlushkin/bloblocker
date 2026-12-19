@@ -1,0 +1,352 @@
+{
+  "schema": "blob.provider-performance/v1",
+  "date_utc": "2026-12-19T00:24:12.230414+00:00",
+  "candidate_commit": "091707e381dfb93dfbb6da7cfd2585e1a57d8a03",
+  "harness": "demo/benchmark_artifacts.py",
+  "harness_sha256": "57f772f0a6c85487faefe01f45674bdaf6e39a08ac3468b97ff9af02ae46be58",
+  "build": "Same optimized Linux x86_64 binary as the 2026-12-18 AWS/R2 candidate; Rust 1.100.1",
+  "environment": {
+    "os": "Linux",
+    "architecture": "x86_64",
+    "cpu": "AMD Ryzen 9 7900X 12-Core Processor",
+    "python": "3.14.4",
+    "provider_suites_concurrent": false,
+    "aws_max_attempts": 2
+  },
+  "datasets": {
+    "do": {
+      "provider": "DigitalOcean Spaces",
+      "region": "us-east-1",
+      "backend": "s3",
+      "binaries": {
+        "candidate": "b799296def2c38d13762bce308a5eb18ad757df91af8c40c33ca3938985bd1e1"
+      },
+      "artifact_counts": [
+        1,
+        10,
+        100
+      ],
+      "fixture_bytes": 4096,
+      "fixture_namespaces": [
+        "projects",
+        "artifacts"
+      ],
+      "fixture_connections": 8,
+      "fixture_transport": "persistent daemon IPC",
+      "measured_transport": "stdio MCP",
+      "trials": [
+        {
+          "label": "candidate",
+          "iteration": 1,
+          "seconds": {
+            "checkpoint_1": 0.6491,
+            "resume_1": 0.5247,
+            "checkpoint_10": 0.8477,
+            "resume_10": 0.7101,
+            "checkpoint_100": 2.0476,
+            "resume_100": 1.8853
+          },
+          "passed": true
+        },
+        {
+          "label": "candidate",
+          "iteration": 2,
+          "seconds": {
+            "checkpoint_1": 0.6418,
+            "resume_1": 0.5382,
+            "checkpoint_10": 0.8543,
+            "resume_10": 0.7293,
+            "checkpoint_100": 2.0317,
+            "resume_100": 1.8758
+          },
+          "passed": true
+        },
+        {
+          "label": "candidate",
+          "iteration": 3,
+          "seconds": {
+            "checkpoint_1": 0.6025,
+            "resume_1": 0.5886,
+            "checkpoint_10": 0.874,
+            "resume_10": 0.7719,
+            "checkpoint_100": 2.0065,
+            "resume_100": 1.8968
+          },
+          "passed": true
+        }
+      ],
+      "passed": true,
+      "median_seconds": {
+        "candidate": {
+          "checkpoint_1": 0.6418,
+          "resume_1": 0.5382,
+          "checkpoint_10": 0.8543,
+          "resume_10": 0.7293,
+          "checkpoint_100": 2.0317,
+          "resume_100": 1.8853
+        }
+      },
+      "exit_code": 0,
+      "cleanup": {
+        "current_objects_removed": 654,
+        "prefix_empty": true,
+        "versioning": "not_enabled"
+      }
+    },
+    "vultr": {
+      "provider": "Vultr Object Storage",
+      "region": "us-east-1",
+      "backend": "s3",
+      "binaries": {
+        "candidate": "b799296def2c38d13762bce308a5eb18ad757df91af8c40c33ca3938985bd1e1"
+      },
+      "artifact_counts": [
+        1,
+        10,
+        100
+      ],
+      "fixture_bytes": 4096,
+      "fixture_namespaces": [
+        "projects",
+        "artifacts"
+      ],
+      "fixture_connections": 8,
+      "fixture_transport": "persistent daemon IPC",
+      "measured_transport": "stdio MCP",
+      "trials": [
+        {
+          "label": "candidate",
+          "iteration": 1,
+          "seconds": {
+            "checkpoint_1": 0.7483,
+            "resume_1": 0.4937,
+            "checkpoint_10": 1.7043,
+            "resume_10": 0.6773,
+            "checkpoint_100": 2.6893,
+            "resume_100": 2.2767
+          },
+          "passed": true
+        },
+        {
+          "label": "candidate",
+          "iteration": 2,
+          "seconds": {
+            "checkpoint_1": 0.8079,
+            "resume_1": 0.4743,
+            "checkpoint_10": 1.1445,
+            "resume_10": 0.873,
+            "checkpoint_100": 2.4786,
+            "resume_100": 1.9707
+          },
+          "passed": true
+        },
+        {
+          "label": "candidate",
+          "iteration": 3,
+          "seconds": {
+            "checkpoint_1": 0.737,
+            "resume_1": 0.4885,
+            "checkpoint_10": 0.9042,
+            "resume_10": 0.667,
+            "checkpoint_100": 2.7631,
+            "resume_100": 1.881
+          },
+          "passed": true
+        }
+      ],
+      "passed": true,
+      "median_seconds": {
+        "candidate": {
+          "checkpoint_1": 0.7483,
+          "resume_1": 0.4885,
+          "checkpoint_10": 1.1445,
+          "resume_10": 0.6773,
+          "checkpoint_100": 2.6893,
+          "resume_100": 1.9707
+        }
+      },
+      "exit_code": 0,
+      "cleanup": {
+        "current_objects_removed": 654,
+        "prefix_empty": true,
+        "versioning": "not_enabled"
+      }
+    }
+  },
+  "earlier_incomplete_attempts": [
+    {
+      "schema": "blob.provider-performance/v1",
+      "date_utc": "2026-12-19T00:21:32.664927+00:00",
+      "candidate_commit": "091707e381dfb93dfbb6da7cfd2585e1a57d8a03",
+      "harness": "demo/benchmark_artifacts.py",
+      "harness_sha256": "900202056e9644b5e9cc42c2eb91e3f4d23b701472557a62084e3d01b20e55a3",
+      "build": "Same optimized Linux x86_64 binary as the 2026-12-18 AWS/R2 candidate; Rust 1.100.1",
+      "environment": {
+        "os": "Linux",
+        "architecture": "x86_64",
+        "cpu": "AMD Ryzen 9 7900X 12-Core Processor",
+        "python": "3.14.4",
+        "provider_suites_concurrent": false
+      },
+      "datasets": {
+        "do": {
+          "provider": "DigitalOcean Spaces",
+          "region": "us-east-1",
+          "backend": "s3",
+          "binaries": {
+            "candidate": "b799296def2c38d13762bce308a5eb18ad757df91af8c40c33ca3938985bd1e1"
+          },
+          "artifact_counts": [
+            1,
+            10,
+            100
+          ],
+          "fixture_bytes": 4096,
+          "fixture_namespaces": [
+            "projects",
+            "artifacts"
+          ],
+          "fixture_connections": 8,
+          "fixture_transport": "persistent daemon IPC",
+          "measured_transport": "stdio MCP",
+          "trials": [
+            {
+              "label": "candidate",
+              "iteration": 1,
+              "seconds": {
+                "checkpoint_1": 0.6892,
+                "resume_1": 0.5023,
+                "checkpoint_10": 0.8584,
+                "resume_10": 0.745,
+                "checkpoint_100": 2.1019,
+                "resume_100": 1.9272
+              },
+              "passed": true
+            },
+            {
+              "label": "candidate",
+              "iteration": 2,
+              "seconds": {
+                "checkpoint_1": 0.6363,
+                "resume_1": 0.539,
+                "checkpoint_10": 0.8097,
+                "resume_10": 0.8184,
+                "checkpoint_100": 2.062,
+                "resume_100": 1.8866
+              },
+              "passed": true
+            }
+          ],
+          "passed": false,
+          "exit_code": 1,
+          "cleanup": {
+            "current_objects_removed": 654,
+            "prefix_empty": true,
+            "versioning": "not_enabled"
+          }
+        }
+      },
+      "note": "DigitalOcean completed two validated trials. Trial three completed the timed operations but failed during pinned-version/recovery validation with a generic CLI error; the original harness did not retain its timings or error code. All objects were removed. A full rerun with sanitized error-code diagnostics passed all three trials. The original cause is unknown."
+    }
+  ],
+  "compatibility_acceptance": {
+    "do": {
+      "date_utc": "2026-12-19T00:08:35.688425+00:00",
+      "revision": "bb70283ebd6957eb20cae7b13bab532ef838542a",
+      "binary_sha256": "55069836383c48d247c9eed55365936da024191d9c4660d34a08cbe023fe8ff3",
+      "providers": [
+        {
+          "provider": "DigitalOcean Spaces",
+          "checks": {
+            "put_get": true,
+            "range": true,
+            "prefix_listing": true,
+            "reject_existing_create": {
+              "pass": true,
+              "code": "PreconditionFailed",
+              "status": 412
+            },
+            "create_rejection_preserves_data": true,
+            "matching_replace": true,
+            "reject_stale_replace": {
+              "pass": true,
+              "code": "PreconditionFailed",
+              "status": 412
+            },
+            "stale_rejection_preserves_data": true,
+            "blob_init": {
+              "pass": true,
+              "exit_code": 0
+            },
+            "backend_conformance": {
+              "pass": true,
+              "exit_code": 0,
+              "elapsed_seconds": 228.1
+            },
+            "cli_mcp_recovery": {
+              "pass": true,
+              "exit_code": 0,
+              "elapsed_seconds": 54.97,
+              "initialization_seconds": 3.32
+            }
+          },
+          "cleanup": {
+            "current_objects_removed": 1063,
+            "prefix_empty": true,
+            "versioning": "not_enabled"
+          },
+          "elapsed_seconds": 293.69
+        }
+      ]
+    },
+    "vultr": {
+      "date_utc": "2026-12-19T00:13:29.586524+00:00",
+      "revision": "bb70283ebd6957eb20cae7b13bab532ef838542a",
+      "binary_sha256": "55069836383c48d247c9eed55365936da024191d9c4660d34a08cbe023fe8ff3",
+      "providers": [
+        {
+          "provider": "Vultr Object Storage",
+          "checks": {
+            "put_get": true,
+            "range": true,
+            "prefix_listing": true,
+            "reject_existing_create": {
+              "pass": true,
+              "code": "PreconditionFailed",
+              "status": 412
+            },
+            "create_rejection_preserves_data": true,
+            "matching_replace": true,
+            "reject_stale_replace": {
+              "pass": true,
+              "code": "PreconditionFailed",
+              "status": 412
+            },
+            "stale_rejection_preserves_data": true,
+            "blob_init": {
+              "pass": true,
+              "exit_code": 0
+            },
+            "backend_conformance": {
+              "pass": true,
+              "exit_code": 0,
+              "elapsed_seconds": 367.8
+            },
+            "cli_mcp_recovery": {
+              "pass": true,
+              "exit_code": 0,
+              "elapsed_seconds": 58.89,
+              "initialization_seconds": 3.91
+            }
+          },
+          "cleanup": {
+            "current_objects_removed": 1063,
+            "prefix_empty": true,
+            "versioning": "not_enabled"
+          },
+          "elapsed_seconds": 439.3
+        }
+      ]
+    }
+  }
+}

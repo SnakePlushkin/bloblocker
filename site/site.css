@@ -133,6 +133,16 @@ h3 { font-weight: 800; }
 .locker p { font-size: 17px; line-height: 1.55; margin: 0 0 24px; min-height: 106px; }
 .locker a { font-size: 15px; font-weight: 600; }
 .locker::after { content: ""; position: absolute; right: 15px; top: 119px; width: 7px; height: 29px; border: 1.5px solid var(--ink); border-radius: 3px; background: #fffaed; }
+.storage-support { margin-top: 56px; padding: 26px 30px; border: 2px solid var(--line); border-radius: 12px; background: #15111d; color: #f5efff; }
+.storage-label { margin: 0 0 24px; color: #8fedb9; font: 600 12px/1.6 var(--mono); letter-spacing: .07em; }
+.provider-logos { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px 30px; }
+.provider-logos > span { font-size: 20px; font-weight: 600; white-space: nowrap; }
+.provider-logos a { display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; }
+.provider-logos img { height: 28px; width: auto; max-width: 170px; }
+.provider-logos small { color: #c5b9d4; font-size: 12px; }
+.provider-logos a:hover small { color: #fff; text-decoration: underline; }
+.storage-note { margin: 24px 0 0; color: #c5b9d4; font-size: 14px; }
+.storage-note a { color: #f5efff; }
 .start-grid { display: grid; grid-template-columns: .8fr 1.2fr; gap: 80px; }
 .setup-notes h3 { font-size: 23px; margin: 0 0 16px; letter-spacing: -.02em; }
 .setup-notes p { font-size: 17px; color: var(--muted); margin: 0 0 18px; }

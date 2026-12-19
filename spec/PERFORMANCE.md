@@ -33,6 +33,38 @@ on R2 in this run; the single-artifact read path is intentionally preserved.
 Three samples cannot separate small implementation effects from network and
 scheduling variation.
 
+## Additional provider measurements
+
+Measured 2026-12-19 UTC with the **exact same optimized candidate binary** as the
+AWS/R2 results above (SHA-256 recorded in both result files). DigitalOcean Spaces
+and Vultr each completed three validated trials. Medians are in seconds.
+
+| Operation | References | DigitalOcean Spaces | Vultr Object Storage |
+|---|---:|---:|---:|
+| Save checkpoint | 1 | 0.642 | 0.748 |
+| Resume task | 1 | 0.538 | 0.488 |
+| Save checkpoint | 10 | 0.854 | 1.145 |
+| Resume task | 10 | 0.729 | 0.677 |
+| Save checkpoint | 100 | 2.032 | 2.689 |
+| Resume task | 100 | 1.885 | 1.971 |
+
+The workload, eight fixture connections, warm MCP transport, pinned-reference
+checks and recovery checks match the earlier harness. Providers ran sequentially,
+with `AWS_MAX_ATTEMPTS=2`, at a later time; network routes, service locations and
+load differ. These results describe this client and setup, not a provider ranking
+or an additional implementation speedup. No compilation ran during measurement.
+
+An earlier DigitalOcean attempt completed two validated trials, then failed during
+the third trial's recovery validation after its timed operations completed. The
+original harness did not capture a specific error code or retain that trial's
+timings. A full rerun with improved error diagnostics passed all three trials; the
+original cause remains unknown. The incomplete attempt is retained alongside
+the successful samples in [the provider results](provider-performance-results.json).
+
+All benchmark and acceptance objects were removed from isolated test prefixes;
+the existing buckets were retained. Google Cloud Storage was excluded because it
+failed the required conditional-write checks; see [storage support](STORAGE.md).
+
 ## What changed
 
 Artifact validation loads one fresh namespace index and one authenticated keyring
@@ -68,7 +100,8 @@ cloud acceptance coverage.
 - Three samples do not establish tail latency, cold-start performance, large-file
   throughput, a storage-provider ranking or human setup time.
 
-All trial timings and binary hashes are in [the raw results](performance-results.json).
+Original paired timings and binary hashes are in [the raw results](performance-results.json);
+the later runs are in [the provider results](provider-performance-results.json).
 
 ## Reproduce
 
@@ -84,8 +117,10 @@ python3 demo/benchmark_artifacts.py \
 
 For cloud tests, configure credentials and set `BLOB_TEST_S3_BUCKET`,
 `AWS_ENDPOINT_URL` and `AWS_REGION` for a private disposable bucket (`auto` for
-R2). Each trial uses a unique prefix. The harness cleans up local homes and
-processes; the caller must remove remote test objects and the bucket.
+R2). Each trial uses a unique prefix. Optionally set `BLOB_TEST_S3_PREFIX` to a
+unique parent prefix to group one run in an existing bucket. The harness cleans
+up local homes and processes; the caller must remove remote test objects under
+that prefix. Delete the bucket only if it was created for the test.
 `demo/benchmark.py` also measures initialization, reads, writes and discovery.
 
 ## Further work

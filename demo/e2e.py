@@ -53,7 +53,8 @@ def main():
    return json.loads(p.stdout)
   clients=[];homes=[env]
   try:
-   s3=os.environ.get('BLOB_TEST_S3_BUCKET');backend_args=['--backend','s3','--bucket',s3,'--prefix','e2e-'+root.name,'--endpoint',os.environ['AWS_ENDPOINT_URL']] if s3 else []
+   s3=os.environ.get('BLOB_TEST_S3_BUCKET');s3_prefix=os.environ.get('BLOB_TEST_S3_PREFIX','e2e-'+root.name).strip('/')
+   backend_args=['--backend','s3','--bucket',s3,'--prefix',s3_prefix,'--endpoint',os.environ['AWS_ENDPOINT_URL']] if s3 else []
    started=time.monotonic();init=cli('init','--yes','--insecure-file-key',*backend_args);init_seconds=time.monotonic()-started
    print(f'Initialization: {init_seconds:.2f} seconds (acceptance limit: 10 seconds)',flush=True)
    assert len(init['recovery_phrase'].split())==24
@@ -194,7 +195,7 @@ def main():
    proc=subprocess.run([BINARY,'mcp'],input=json.dumps({'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18','capabilities':{},'clientInfo':{'name':'bad','version':'1'}}})+'\n',env={**env,'BLOB_TOKEN':a},cwd=cwd,capture_output=True,text=True,timeout=10)
    assert 'forbidden' in proc.stdout+proc.stderr
    if s3:
-    sync=subprocess.run(['aws','--endpoint-url',os.environ['AWS_ENDPOINT_URL'],'s3','sync',f's3://{s3}/e2e-{root.name}',str(home/'store')],env=env,capture_output=True,timeout=30);assert sync.returncode==0,sync.stderr
+    sync=subprocess.run(['aws','--endpoint-url',os.environ['AWS_ENDPOINT_URL'],'s3','sync',f's3://{s3}/{s3_prefix}',str(home/'store')],env=env,capture_output=True,timeout=30);assert sync.returncode==0,sync.stderr
    needles=[b'CANARY-7f3a',b'auth-findings.md',b'projects/sample-app']
    for path in (home/'store').rglob('*'):
     if path.is_file():

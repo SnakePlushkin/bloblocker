@@ -10,6 +10,9 @@ the default. There is no hosted Blob service or native Drive/Dropbox backend.
 | RustFS 1.0.7 | Disposable local-server conformance and CLI/MCP acceptance pass | Self-hosted S3-compatible storage |
 | AWS S3 | Live conformance and optimized CLI/MCP/recovery acceptance pass; disposable us-west-2 bucket | Bring your own bucket |
 | Cloudflare R2 | Live conformance and optimized CLI/MCP/recovery acceptance pass; disposable bucket | Bring your own bucket |
+| DigitalOcean Spaces | Live conformance and CLI/MCP/recovery acceptance pass | Bring your own bucket |
+| Vultr Object Storage | Live conformance and CLI/MCP/recovery acceptance pass | Bring your own bucket |
+| Google Cloud Storage XML API | Current S3 backend is incompatible; live writes ignored ETag preconditions and Blob refused initialization | Requires a dedicated generation-aware adapter |
 | Other S3-compatible services | Not certified by the API label alone | Validate required conditional writes and run a disposable handoff/recovery trial |
 
 Evidence and remaining native-platform checks are in [verification](VERIFICATION.md).
@@ -17,6 +20,17 @@ See [measured performance](PERFORMANCE.md) for paired before/after timings, exac
 build revisions and successful cleanup of the disposable cloud buckets.
 This is a tested-provider matrix, not a guarantee about every service version or
 deployment configuration.
+
+DigitalOcean Spaces and Vultr Object Storage passed live checks on 2026-12-19 UTC: conditional creation,
+stale-write rejection, 1,001-object pagination, 800 concurrent updates, and the
+full CLI/MCP/recovery suite. Tests used isolated prefixes in existing buckets;
+all test objects were removed.
+
+Google Cloud Storage is not a drop-in S3 backend for Blob. Its XML API uses
+[generation preconditions for writes](https://docs.cloud.google.com/storage/docs/request-preconditions).
+Even with the AWS SDK checksum compatibility setting, live tests accepted both
+an existing-object create and a stale replacement using S3 ETag headers. Blob's
+initialization probe rejected the backend. No Google Cloud support is claimed.
 
 ## Create a separate S3 locker
 

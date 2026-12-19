@@ -123,6 +123,18 @@
         <li class="locker"><div class="vents" aria-hidden="true"><b></b><b></b><b></b></div><span class="locker-tag">PORTABLE</span><h3>Bring your<br>own storage.</h3><p>Start with a local directory. Use an S3-compatible bucket for a remote locker. No Blob account needed.</p><a href="{{DOCS_BASE}}/spec/STORAGE.md">Storage support</a></li>
         <li class="locker"><div class="vents" aria-hidden="true"><b></b><b></b><b></b></div><span class="locker-tag">EXPLICIT</span><h3>Keep the<br>actual evidence.</h3><p>Versioned files and pinned references keep later edits from changing a handoff. Scoped tokens limit each client’s access.</p><a href="{{DOCS_BASE}}/spec/MCP.md">Read the protocol</a></li>
       </ul>
+      <div class="storage-support" aria-label="Tested storage providers">
+        <p class="storage-label">WORKS WITH YOUR STORAGE</p>
+        <div class="provider-logos">
+          <span>Amazon S3</span>
+          <span>Cloudflare R2</span>
+          <a href="https://www.digitalocean.com/products/spaces"><img src="images/providers/digitalocean.svg" alt="DigitalOcean" width="160" height="28" loading="lazy"><small>Spaces</small></a>
+          <a href="https://www.vultr.com/products/object-storage/"><img src="images/providers/vultr.svg" alt="Vultr" width="118" height="28" loading="lazy"><small>Object Storage</small></a>
+          <span>MinIO</span>
+          <span>RustFS</span>
+        </div>
+        <p class="storage-note">Bring your own S3-compatible bucket. <a href="{{DOCS_BASE}}/spec/STORAGE.md">See tested providers and requirements.</a></p>
+      </div>
     </section>
 
     <section id="start" class="start wrap" aria-labelledby="start-title">
@@ -155,7 +167,7 @@ blob connect opencode --skill</code></pre><p class="command-note">Restart the cl
       <div class="questions">
         <details><summary>Does it remember everything automatically?</summary><p>No. Agents explicitly save files and task checkpoints through five MCP tools. The bundled skill guides that workflow, but model behavior still depends on the client and your instructions. Blob does not silently collect conversations or build a semantic memory graph.</p></details>
         <details id="faq-encryption"><summary>What does encryption protect?</summary><p>Blob encrypts content and metadata before storage. The backend can still see opaque IDs, object counts, padded sizes, and access timing. Your local machine and OS account are trusted, and anything an agent reads is subject to that model provider’s data handling.</p><p>Recovery needs your phrase and the stored data. Version pinning doesn’t prevent deletion, expiry, or retention cleanup. <a href="{{DOCS_BASE}}/README.md#trust-and-leakage">Read the trust boundaries.</a></p></details>
-        <details><summary>Which storage providers work today?</summary><p>S3-compatible storage. Tested with AWS S3, Cloudflare R2, MinIO, and RustFS.</p></details>
+        <details><summary>Which storage providers work today?</summary><p>S3-compatible storage. Tested with AWS S3, Cloudflare R2, DigitalOcean Spaces, Vultr Object Storage, MinIO, and RustFS. <a href="{{DOCS_BASE}}/spec/STORAGE.md">See storage support.</a></p></details>
         <details><summary>Can I use it across machines?</summary><p>Yes, with access to the same remote locker. Recover on the new machine using the original phrase and backend location, then connect its agent client. A local-only locker stays on its machine unless you deliberately back it up or move it.</p></details>
         <details><summary>Is there a hosted version?</summary><p>Not yet. The current focus is the open-source client and storage you control. You can use Blob today without a subscription. Follow the <a href="{{REPO_URL}}">repository</a> for release updates.</p></details>
         <details><summary>Is this ready for a production rollout?</summary><p>Blob is an early release. Linux and macOS CLI/MCP checks, Python SDK tests, and live AWS S3 and Cloudflare R2 acceptance pass. Some release checks and independent user trials remain. The cryptographic implementation has not had an independent audit. <a href="{{DOCS_BASE}}/spec/VERIFICATION.md">See the verification record.</a></p></details>
