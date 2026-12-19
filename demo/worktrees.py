@@ -64,7 +64,7 @@ def main():
             assert "// Preserve my settings" in config.read_text()
             if os.name == "nt":
                 subprocess.run(["powershell.exe", "-NoProfile", "-Command",
-                    "$acl=Get-Acl -LiteralPath $env:TEST_CONFIG; "
+                    "$acl=[IO.File]::GetAccessControl($env:TEST_CONFIG); "
                     "$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User; "
                     "if (!$acl.AreAccessRulesProtected -or $acl.Access.Count -ne 1 -or "
                     "$acl.Access[0].IdentityReference.Translate([Security.Principal.SecurityIdentifier]) -ne $sid) {exit 1}"],
