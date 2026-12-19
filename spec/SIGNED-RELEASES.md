@@ -51,7 +51,7 @@ the same [GitHub release](https://github.com/tarnover/bloblocker/releases).
 Using the verifier from a trusted source checkout:
 
 ```sh
-sh scripts/verify-release.sh v0.1.0-rc.2 downloads/blob-x86_64-unknown-linux-gnu.tar.gz
+sh scripts/verify-release.sh v0.1.0-rc.1 downloads/blob-x86_64-unknown-linux-gnu.tar.gz
 ```
 
 Replace the example version with the release you downloaded. The script requires
@@ -65,7 +65,7 @@ The issuer must be `https://token.actions.githubusercontent.com`. Direct Cosign
 verification of the manifest is:
 
 ```sh
-version=v0.1.0-rc.2
+version=v0.1.0-rc.1
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity "https://github.com/tarnover/bloblocker/.github/workflows/release.yml@refs/tags/$version" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
@@ -80,7 +80,7 @@ Do not use a broad identity regular expression or skip transparency-log checks.
 From a trusted source checkout, with Cosign installed:
 
 ```sh
-sh scripts/install-github-release.sh v0.1.0-rc.2
+sh scripts/install-github-release.sh v0.1.0-rc.1
 ```
 
 The installer selects the native Linux/macOS archive, verifies the signed
@@ -130,5 +130,27 @@ SHA-256 of the verified `SHA256SUMS` file:
 
 This was a manual validation run. No tag or public release was created. A tagged
 candidate will have its own signature identity and must pass the workflow again.
-The remaining macOS Keychain and independent human acceptance checks are tracked
+Subsequent native validation and remaining human acceptance checks are tracked
 in [verification](VERIFICATION.md).
+
+## Published prerelease — 2026-12-19
+
+[v0.1.0-rc.1](https://github.com/tarnover/bloblocker/releases/tag/v0.1.0-rc.1) is published from
+`d4b484e106ee8014ed0ce03e4dc86d2470e7f5f6`. [Release run 50422030582](https://github.com/tarnover/bloblocker/actions/runs/50422030582)
+passes all native archives, wheels, quality checks and bounded formal checks.
+The exact universal2 wheel also passes import and SDK integration on ARM macOS
+using the packaged CLI.
+
+An independent download verifies the exact tag workflow identity, GitHub Actions
+issuer, source commit and all 15 payload hashes. The downloaded Linux x86_64
+archive passes installation and full CLI/MCP/recovery acceptance. The release
+contains 17 assets: 15 authenticated payloads, the manifest and its Sigstore bundle.
+
+SHA-256 of the verified `SHA256SUMS` file:
+
+```text
+2522a308799b0a3941ce02aa7902f475867381b454becfb3388ff6696b9e3590
+```
+
+The independent five-minute user trials remain pending. This is a prerelease;
+no crates.io or PyPI package was published.

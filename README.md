@@ -38,6 +38,9 @@ remaining release checks.
 
 ## Get started
 
+Prebuilt Linux/macOS binaries are available in [v0.1.0-rc.1](https://github.com/tarnover/bloblocker/releases/tag/v0.1.0-rc.1).
+Use the [signed installation guide](spec/SIGNED-RELEASES.md) to verify and install them.
+
 Install Git and Rust 1.100 or newer, then build from source:
 
 ```sh

@@ -35,3 +35,18 @@ records test scope. The [benchmarks](https://github.com/tarnover/bloblocker/blob
 include all validated samples and an earlier incomplete DigitalOcean recovery run.
 
 Private vulnerability reports: security@thirdkey.ai.
+
+## Automated validation
+
+[Release workflow](https://github.com/tarnover/bloblocker/actions/runs/50422030582)
+for source commit `d4b484e106ee8014ed0ce03e4dc86d2470e7f5f6`:
+
+- All four CLI archives pass native installation, MCP and recovery acceptance.
+- Linux and macOS runtime suites, MinIO/RustFS conformance, dependency checks and bounded formal verification pass.
+- Every wheel imports on its build platform; the exact universal2 wheel also passes ARM macOS import and SDK integration tests.
+
+The signed manifest binds every published payload to the source and release workflow.
+
+Independent verification of the downloaded release passed for the exact tag identity,
+source commit and all 15 payload hashes. The downloaded Linux x86_64 archive also
+passed local installation and the full CLI/MCP/recovery acceptance suite.

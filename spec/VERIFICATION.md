@@ -1,15 +1,15 @@
 # Verification
 
-Updated 2026-12-19 UTC. CI runtime checks cover `bb70283`, local macOS Keychain
-checks cover `f7a5486`, and signed native artifacts cover `fb7efd5`.
-Blob is prerelease software. No public release, crates.io package
-or PyPI package has been published, and the cryptographic implementation has not
-had an independent audit.
+Updated 2026-12-19 UTC. Runtime checks and signed native artifacts cover
+`d4b484e`; local macOS Keychain checks cover `f7a5486`.
+[v0.1.0-rc.1](https://github.com/tarnover/bloblocker/releases/tag/v0.1.0-rc.1) is the first GitHub prerelease.
+No crates.io or PyPI package has been published, and the cryptographic
+implementation has not had an independent audit.
 
 ## Runtime checks
 
-[CI run 50414688918](https://github.com/tarnover/bloblocker/actions/runs/50414688918)
-passes on Linux and macOS at `bb70283`.
+[Release quality run 50422030582](https://github.com/tarnover/bloblocker/actions/runs/50422030582)
+passes on Linux and macOS at `d4b484e`.
 
 | Check | Result |
 |---|---|
@@ -80,20 +80,24 @@ their internal behavior is outside the model. See the record for exclusions.
 
 ## Native artifacts and signing
 
-[Signed release run 50379328942](https://github.com/tarnover/bloblocker/actions/runs/50379328942)
-passes at `fb7efd5`.
+[Signed release run 50422030582](https://github.com/tarnover/bloblocker/actions/runs/50422030582)
+passes at `d4b484e` for `v0.1.0-rc.1`.
 
 | Artifact | Validation |
 |---|---|
 | Linux x86_64 / ARM64 CLI | Native installation and complete CLI/MCP/recovery acceptance; glibc 2.28 baseline |
 | macOS x86_64 / ARM64 CLI | Native installation and complete CLI/MCP/recovery acceptance |
 | Linux x86_64 / ARM64 wheels | Native build and import |
-| macOS universal2 wheel | Native Intel import; ARM SDK integration is tested separately from source |
+| macOS universal2 wheel | Exact release wheel imports on Intel and ARM; SDK integration passes on ARM with the packaged CLI |
 | Windows x86_64 wheel | Native build and import; no Windows daemon |
 | Cosign manifest | Real signature verification, rejection of modified manifests/wrong identities, and independent verification of all 15 payload hashes |
 
-This was a validation build, not a published release. The signed manifest's
-fingerprint and verification commands are in [signed releases](SIGNED-RELEASES.md).
+The published assets were independently downloaded. The exact tag identity,
+source commit and all 15 payload hashes verified successfully, and the downloaded
+Linux x86_64 archive passed installation and full CLI/MCP/recovery acceptance.
+The public signed installer also passed in a fresh temporary prefix; its installed
+binary matched the independently verified archive.
+The manifest fingerprint and commands are in [signed releases](SIGNED-RELEASES.md).
 
 ## Reproduce
 
@@ -111,10 +115,9 @@ cargo audit
 See [release acceptance](ACCEPTANCE.md) for native keyrings, S3, SDK and agent-client
 checks, and [signed releases](SIGNED-RELEASES.md) for release validation.
 
-## Remaining release checks
+## Remaining stable-release checks
 
-- Import the exact universal2 release wheel on ARM macOS.
 - Two independent Linux/macOS five-minute trials with real agent clients.
-- Build and publish a reviewed signed candidate from the intended release commit.
+- Review prerelease feedback before declaring a stable release.
 
 Automated acceptance does not establish human setup time or model compliance.

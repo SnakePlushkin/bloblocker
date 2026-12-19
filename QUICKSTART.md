@@ -14,16 +14,18 @@ export PATH="$PWD/target/release:$PATH"
 blob --version
 ```
 
-For a release candidate, download the archive matching your OS and architecture
-and its `.sha256` sidecar. From this repository, run
-`sh scripts/install.sh /path/to/blob-TARGET.tar.gz`. From an extracted candidate,
-use its bundled `scripts/install.sh` with the original archive. The installer
-checks the archive before running the binary and installs into `~/.local/bin`:
+Prebuilt Linux/macOS binaries are available in [v0.1.0-rc.1](https://github.com/tarnover/bloblocker/releases/tag/v0.1.0-rc.1).
+With Cosign 3 or newer installed, run the signed installer from a trusted checkout:
 
 ```sh
+sh scripts/install-github-release.sh v0.1.0-rc.1
 export PATH="$HOME/.local/bin:$PATH"
 blob --version
 ```
+
+The installer verifies the workflow identity and artifact hash before installing
+into `~/.local/bin`. See [signed releases](spec/SIGNED-RELEASES.md) for manual
+verification and offline installation.
 
 For upgrades, repeat the installer. A failed copy preserves the old installation;
 running daemons keep their current executable until restarted. When your agent
