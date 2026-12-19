@@ -68,6 +68,43 @@ def main(root):
                 remove_test_entry(settings["locker_id"])
                 remove_test_entry((home / "admin.keyring").read_text())
 
+    def interrupt_write():
+        # Kill only the child daemon we own, after a new upload has started.
+        stop(original)
+        local = dict(env, BLOB_HOME=str(original))
+        daemon = subprocess.Popen([binary, "daemon", "run"], env=local)
+        try:
+            for _ in range(200):
+                if cli(original, "daemon", "status")["daemon"] == "running":
+                    break
+                time.sleep(.025)
+            else:
+                raise AssertionError("Foreground daemon failed to start")
+            store = original / "store/ns"
+            before = set(store.rglob("*"))
+            target = "projects/test/note"
+            replacement = "replacement" * 200000
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                pending = worker.submit(cli, original, "put", target, "--if-version", "1",
+                                        data=replacement, check=False)
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    if any(p not in before for p in store.rglob("*")):
+                        daemon.kill()
+                        break
+                    time.sleep(.002)
+                else:
+                    raise AssertionError("No new upload observed")
+                pending.result()
+        finally:
+            if daemon.poll() is None:
+                daemon.kill()
+            daemon.wait(timeout=10)
+        cli(original, "daemon", "start")
+        saved = cli(original, "get", target)
+        assert (saved["version"], saved["content"]) in [(1, "private fixture"), (2, replacement)]
+        return saved["content"]
+
     active = original
     try:
         init = cli(original, "init", "--yes")
@@ -78,6 +115,7 @@ def main(root):
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda _: cli(original, "daemon", "start"), range(4)))
         assert cli(original, "get", "projects/test/note")["content"] == "private fixture"
+        expected = interrupt_write()
         stop(original)
         active = None
         clear(original)
@@ -86,7 +124,7 @@ def main(root):
         cli(recovered, "init", "--recover", "--phrase-file", str(phrase),
             "--path", str(original / "store"), "--yes")
         phrase.unlink()
-        assert cli(recovered, "get", "projects/test/note")["content"] == "private fixture"
+        assert cli(recovered, "get", "projects/test/note")["content"] == expected
         cli(fallback, "init", "--yes")
         assert (fallback / "secret.key").read_bytes().startswith(b"BKEY1")
         stop(fallback)
@@ -102,7 +140,7 @@ def main(root):
         if active:
             stop(active)
             clear(active)
-    print("PASS: native persistence, competing starts, fresh recovery, passphrase and isolation")
+    print("PASS: native persistence, competing starts, interrupted write, fresh recovery, passphrase and isolation")
 
 
 if __name__ == "__main__":

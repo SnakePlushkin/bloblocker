@@ -67,13 +67,17 @@ def run(args, env, endpoint):
                 "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true")
         subprocess.run([str(args.binary), str(args.trace_dir.resolve())], env=env,
                        check=True, timeout=300)
+        if args.local_acceptance:
+            subprocess.run(["cargo", "test", "-p", "blob-backend", "--locked", "tests::s3", "--", "--ignored"],
+                           env=env, check=True, timeout=1200)
+            subprocess.run([sys.executable, "demo/e2e.py"], env=env, check=True, timeout=300)
     finally:
         if created:
             while True:
                 objects = aws("list-objects-v2", "--bucket", bucket).get("Contents", [])
                 if not objects:
                     break
-                payload = {"Objects": [{"Key": item["Key"]} for item in objects], "Quiet": True}
+                payload = {"Objects": [{"Key": item["Key"]} for item in objects[:100]], "Quiet": True}
                 result = aws("delete-objects", "--bucket", bucket, "--delete", json.dumps(payload))
                 if result.get("Errors"):
                     raise RuntimeError("Disposable bucket cleanup reported object deletion errors")
@@ -97,7 +101,11 @@ def main():
     parser.add_argument("--trace-dir", type=Path, required=True)
     parser.add_argument("--server-binary", type=Path, help="MinIO executable; required for local")
     parser.add_argument("--rustfs", action="store_true", help="Use RustFS for the local server")
+    parser.add_argument("--local-acceptance", action="store_true",
+                        help="Also run backend conformance and CLI/MCP against this local server")
     args = parser.parse_args()
+    if args.provider != "local" and (args.local_acceptance or args.rustfs):
+        parser.error("Local server options require --provider local")
     if args.profile is not None and not args.profile:
         parser.error("profile must not be empty")
     executable = shutil.which(args.aws_cli)
