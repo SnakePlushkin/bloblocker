@@ -135,6 +135,8 @@ pub async fn run(master: Option<blob_crypto::Secret>) -> Result<()> {
     connections.abort_all();
     while connections.join_next().await.is_some() {}
     drop(listener);
+    // Close the engine and auth connections before signalling completion.
+    drop(state);
     #[cfg(unix)]
     let _ = std::fs::remove_file(socket);
     let _ = std::fs::remove_file(home.join("run/daemon.pid"));
