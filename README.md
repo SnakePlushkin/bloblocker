@@ -24,61 +24,46 @@
 </p>
 
 Start a task in Claude Code. Continue in Codex or any other MCP-compatible agent.
-Blob keeps your files, findings, and next steps together so you can switch agents
-or sessions without starting over. Encrypted locally. Stored where you choose.
+Blob keeps files, findings and next steps together across sessions.
+Encrypted on your machine. Stored where you choose.
 
-- **Continue across agents:** five MCP tools and a bundled workflow skill save and resume explicit task state.
-- **Work across branches:** MCP checkpoints record the repository, worktree, branch and current commit for the next session.
-- **Keep the evidence:** checkpoints reference exact file versions; conditional writes detect conflicting edits.
-- **Own your storage:** use a local directory or your own S3-compatible bucket, with no Blob account or subscription.
-
-Blob is prerelease software for Linux and macOS, with a Rust CLI/daemon and a
-Python SDK. See [verification](spec/VERIFICATION.md) for tested platforms and
-remaining release checks.
+- **Handoffs:** save and resume task state with five MCP tools and a bundled skill.
+- **Worktrees:** checkpoints record repository, branch and commit.
+- **Versioned evidence:** pin file revisions and detect conflicting updates.
+- **Your storage:** a local directory or S3-compatible bucket; no Blob account needed.
 
 ## Get started
 
-Prebuilt Linux/macOS binaries are available in [v0.1.0-rc.1](https://github.com/tarnover/bloblocker/releases/tag/v0.1.0-rc.1).
-Use the [signed installation guide](spec/SIGNED-RELEASES.md) to verify and install them.
-
-Install Git and Rust 1.100 or newer, then build from source:
+Install the [signed Linux/macOS release](spec/SIGNED-RELEASES.md), then:
 
 ```sh
-git clone https://github.com/tarnover/bloblocker.git
-cd bloblocker
-cargo build --release -p blob-cli --locked
-export PATH="$PWD/target/release:$PATH"
 blob init
 blob connect claude-code --skill
 blob connect codex --skill
 blob connect opencode --skill
 ```
 
-Connect the clients you use, then restart them. Save the recovery phrase privately;
-it restores your keys, not deleted storage. If an OS keyring is unavailable, Blob
-asks for a passphrase to protect the local key.
+Connect the clients you use and restart them. Save the recovery phrase privately;
+recovery requires both the phrase and stored data.
 
-Ask an agent to save its findings and checkpoint a task, then ask another session
-to resume it. Follow the [quickstart](QUICKSTART.md) for a complete example or
-[try the sample-app demo](demo/demo.md). Agents save state explicitly; Blob does
-not automatically record conversations.
+Ask one agent to save a task checkpoint, then another to resume it.
+The [quickstart](QUICKSTART.md) includes installation, source builds and a handoff
+example. Blob saves explicit task state, not conversations.
 
 ## Storage and tokens
 
-Local storage is the default. S3-compatible storage is tested with AWS S3,
-Cloudflare R2, DigitalOcean Spaces, Vultr, MinIO and RustFS. See
-[storage setup](spec/STORAGE.md) to create or recover a remote locker. `BLOB_HOME` selects a home directory; changing a backend
-setting does not migrate an existing locker.
+Local storage is the default. Remote storage is tested with AWS S3, Cloudflare R2,
+DigitalOcean Spaces, Vultr, MinIO and RustFS. Follow [storage setup](spec/STORAGE.md)
+to create or recover a remote locker; changing backend settings does not migrate data.
 
-Each client receives its own token. The default scope is `**:rw`; restrict it
-with `--scope 'projects/**:rw' --scope 'checkpoints:rw'` or `--scope-preset safe`.
-Delete requires `d`. Use `blob token revoke NAME` to revoke a client. Changed
-client configurations are backed up.
+Each client receives its own token with default scope `**:rw`. Restrict it with
+`--scope-preset safe` or `--scope 'projects/**:rw' --scope 'checkpoints:rw'`.
+Delete requires `d`. Revoke a client with `blob token revoke NAME`.
 
 ## Python
 
-Install from the checkout with `python -m pip install .`. The CLI must be on
-`PATH`, or selected with `BLOB_BINARY`.
+From the checkout, run `python -m pip install .`. Put the CLI on `PATH` or set
+`BLOB_BINARY`.
 
 ```python
 import bloblocker as bl
@@ -97,16 +82,15 @@ state = locker.resume('review')
 
 | Topic | Guide |
 |---|---|
-| Setup and agent handoffs | [Quickstart](QUICKSTART.md) · [Demo](demo/demo.md) |
-| Storage and recovery | [Providers and S3 setup](spec/STORAGE.md) |
-| Interfaces and design | [MCP protocol](spec/MCP.md) · [Storage format](spec/FORMAT.md) · [Design decisions](DECISIONS.md) |
-| Status and speed | [Verification](spec/VERIFICATION.md) · [Benchmarks](spec/PERFORMANCE.md) |
+| Setup and handoffs | [Quickstart](QUICKSTART.md) · [Demo](demo/demo.md) |
+| Storage | [Providers and recovery](spec/STORAGE.md) |
+| Reference | [MCP](spec/MCP.md) · [Storage format](spec/FORMAT.md) · [Design](DECISIONS.md) |
+| Validation | [Verification](spec/VERIFICATION.md) · [Benchmarks](spec/PERFORMANCE.md) |
 | Releases | [Signed installation](spec/SIGNED-RELEASES.md) · [Acceptance](spec/ACCEPTANCE.md) |
 
 ## Contributing
 
-Issues and pull requests are welcome. Include a reproducible example for bugs
-and run the checks relevant to your change:
+Include reproduction steps for bugs and run checks relevant to your change:
 
 ```sh
 cargo fmt --all --check
@@ -116,23 +100,17 @@ cargo build -p blob-cli --locked
 BLOB_BINARY="$PWD/target/debug/blob" python3 demo/e2e.py
 ```
 
-Use disposable lockers for tests. Do not commit credentials, recovery phrases or
-private agent output. See [website development](site/README.md) for site changes
-and [release acceptance](spec/ACCEPTANCE.md) for platform and provider checks.
+Use disposable test lockers and keep secrets out of commits. Keep docs and release
+notes focused on usage and user-facing changes. See [website development](site/README.md)
+for site changes.
 
-## Trust and leakage
+## Security
 
-Content and metadata are encrypted before storage. The backend can see opaque
-IDs, counts, padded sizes and access patterns, and it can delete data. Rollback
-memory is device-local and does not prevent forks across devices. Version pins
-do not override retention, deletion or expiry.
-
-The local OS account is trusted. Retrieved content is untrusted data, and any
-plaintext sent to a cloud model is subject to that provider's data handling.
-The cryptographic implementation has not had an independent audit. Report
-vulnerabilities privately through [SECURITY.md](SECURITY.md).
+Blob trusts the local OS account. Stored content is untrusted, and backend
+operators can see access patterns and delete data. Read [SECURITY.md](SECURITY.md)
+for trust boundaries and private reporting.
 
 ## License
 
 Copyright 2026 Tarnover, LLC. [Apache-2.0](LICENSE). See [NOTICE](NOTICE).
-Bundled website fonts retain their SIL Open Font License notices.
+Bundled fonts and provider logos retain their own licenses and trademarks.
