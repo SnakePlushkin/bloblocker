@@ -42,7 +42,7 @@ jobs:
         working-directory: dist/site
         run: |
           tar --dereference --hard-dereference -cf "$RUNNER_TEMP/artifact.tar" --exclude=".[^/]*" .
-          tar --dereference --hard-dereference -rf "$RUNNER_TEMP/artifact.tar" ./.well-known/security.txt
+          tar --dereference --hard-dereference --no-recursion -rf "$RUNNER_TEMP/artifact.tar" ./.well-known ./.well-known/security.txt
       - uses: actions/upload-artifact@v4
         with:
           name: github-pages
