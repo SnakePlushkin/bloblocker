@@ -23,6 +23,7 @@ The catalogue extension preserves the original conditional-write promises.
 
 | Implementation | Model |
 |---|---|
+| `Engine::namespace_writer` before the snapshot | Local queueing precedes `Read`; competing engines remain independent writers |
 | `Engine::write`, `write_catalogue` version guard | `Read`, `Upload`, `Reject` |
 | Catalogue payload and head uploads | Separate `Upload` and `HeadUpload` steps |
 | Mutable head CAS / catalogue root CAS | `Commit`, `Conflict`; root identity is separate from object version |
@@ -39,6 +40,12 @@ identity advances on **every** catalogue replacement, including GC. The model
 abstracts bytes, cryptography, SQLite and the filesystem; it does not verify them.
 It assumes existing namespaces and retained history sufficient for these writes.
 GC eligibility ignores age, allowing more interleavings than the one-hour grace.
+Ordinary writes in one Engine now hold a per-namespace guard before taking their
+snapshot. Waiting changes no modeled storage state. The model retains
+cross-engine and GC interleavings within its bounds; local queueing only removes
+schedules. Policy changes remain outside the model.
+It does not prove queue fairness or performance. Rust tests cover cancellation,
+independent namespace/read progress, fresh snapshots and cross-engine conflicts.
 
 ## Bounds and results
 
@@ -152,6 +159,11 @@ backup acceptance remains outside the model and has focused regression tests.
 No unresolved product bug was found in the completed bounded checks. Verification
 changes are kept separate from implementation commits.
 
+The local writer queue in `b58ae28` changes scheduling, not the publication steps
+or promises. All four configurations, 17 model faults, both code-fault/restoration
+checks and the trace checks above passed again. The queue regression test detects
+the prior redundant retries; 32 local updates now publish without CAS conflicts.
+
 ```text
 covered:
   - crates/blob-core/src/catalogue.rs 231f390ba985
@@ -161,7 +173,8 @@ covered:
     > async fn write_catalogue(
     > async fn gc_catalogues(
     > Ok(serde_json::json!({"tombstoned":tombstoned,"pruned":pruned}))
-  - crates/blob-core/src/lib.rs 77aa75755e40
+  - crates/blob-core/src/lib.rs 16672e2dfc7b
+    > fn namespace_writer(&self,
     > fn observation(&self,
     > async fn read_head(&self,
     > pub async fn put(

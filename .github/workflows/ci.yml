@@ -35,6 +35,12 @@ jobs:
       - run: python3 demo/worktrees.py
         env:
           BLOB_BINARY: ${{ github.workspace }}/target/debug/blob
+      - name: Smoke-test the portable benchmark
+        run: |
+          python3 demo/benchmark_catalogues.py \
+            --binary current="$PWD/target/debug/blob" \
+            --runs 1 --counts 50 --writers 1 8 --operations 8 \
+            --temp-dir "$RUNNER_TEMP" --output "$RUNNER_TEMP/catalogue-smoke.json"
       - uses: actions/setup-node@v4
         with:
           node-version: '26.12.1'
