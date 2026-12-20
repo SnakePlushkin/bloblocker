@@ -61,8 +61,8 @@ retries precede dispatch. The Windows file flush covers bytes before rename.
 Directory metadata durability on power loss is outside this claim.
 
 Windows 11 x64 26200.8875, AMD Ryzen AI 9 HX 370, NTFS, Rust 1.100.1 MSVC,
-source `9fb58920608f3899a288ffee52e51736ae431c17`, release blob.exe SHA-256
-`1d5fd7eddd416ed5bdc4741f5e4dedb2fdf5a984fc9ee8000da873c91639e3ae`.
+source `a8fcc82da568066f98245ae2fa3b58028c94af6e`, release blob.exe SHA-256
+`2c18328b79489cb0ab53f821225717d792f4f2559d9bcc04a226f3f1f8efffae`.
 The trace binaries were separate locked debug builds. All four configurations
 matched the state counts below. All 17 model fault probes fired. In a disposable
 copy, both real-code faults failed the corresponding regression tests and
@@ -72,6 +72,18 @@ catalogue (3) harness runs exited successfully. All logs replayed with TLC
 library option. Removing Upload, Retry (both servers) or HeadUpload caused
 the expected rejection. The source hash was reviewed against the lock,
 comparison and publication changes. See [native checks](../../spec/ACCEPTANCE.md).
+
+### Unchanged SQLite observations
+
+In `a8fcc82`, an exact authenticated revision and identity match, or an
+unchanged legacy version, can complete at a single WAL read. This is
+`ObservationAccept` with an unchanged floor. Every miss still acquires an
+immediate transaction and checks again before changing the floor. A new
+test holds the authentication database writer slot while reading a known
+version. It timed out with the old implementation and passed after the
+change. All four bounded models, 17 fault probes and both patched and
+restored Rust regressions were rerun. All 27 regenerated traces matched the
+replayed logs byte for byte. This change adds no new publication or retry.
 
 ## Bounds and results
 
@@ -195,14 +207,15 @@ the prior redundant retries; 32 local updates now publish without CAS conflicts.
 
 ```text
 covered:
-  - crates/blob-core/src/catalogue.rs 231f390ba985
+  - crates/blob-core/src/catalogue.rs 2d04d7e0f577
     > fn next_revision(
     > fn observe_revision(
     > async fn commit_catalogue(
     > async fn write_catalogue(
     > async fn gc_catalogues(
     > Ok(serde_json::json!({"tombstoned":tombstoned,"pruned":pruned}))
-  - crates/blob-core/src/lib.rs 16672e2dfc7b
+  - crates/blob-core/src/lib.rs edf6d92ffd69
+    > fn observed(&self,
     > fn namespace_writer(&self,
     > fn observation(&self,
     > async fn read_head(&self,

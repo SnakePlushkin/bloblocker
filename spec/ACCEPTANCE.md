@@ -38,11 +38,11 @@ remove the Run entry and repeat the handoff after upgrading.
 ### Local trial on 2026-12-19
 
 Windows 11 x64 build 26200.8875, AMD Ryzen AI 9 HX 370, local NTFS.
-Source `9fb58920608f3899a288ffee52e51736ae431c17`, Rust 1.100.1 MSVC,
+Source `a8fcc82da568066f98245ae2fa3b58028c94af6e`, Rust 1.100.1 MSVC,
 release blob.exe SHA-256
-`1d5fd7eddd416ed5bdc4741f5e4dedb2fdf5a984fc9ee8000da873c91639e3ae`.
-The locally packaged ZIP ran from a path with spaces and Unicode. The
-interruption check was added to the fixture after building this binary.
+`2c18328b79489cb0ab53f821225717d792f4f2559d9bcc04a226f3f1f8efffae`.
+The locally packaged ZIP ran from a path with spaces and Unicode. Both
+local S3 servers passed native backend conformance and CLI/MCP acceptance.
 
 - 84 Rust tests passed, two ignored by default. Clippy passed. NTFS conformance,
   four processes reaching 800, long names, case conflicts and held-open
